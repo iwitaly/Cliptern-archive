@@ -13,9 +13,6 @@ struct ContentView: View {
         CompactHistoryView()
       }
     }
-    .task {
-      try? await AppState.shared.history.load()
-    }
   }
 }
 
@@ -113,251 +110,195 @@ struct CompactHistoryView: View {
 private struct ShelfView: View {
   @State private var app = AppState.shared
   @Default(.shelfCardWidth) private var cardWidth
-  @Default(.pasteByDefault) private var pasteByDefault
   @FocusState private var searchFocused: Bool
+  @State private var canPaste = Accessibility.allowed
+  @State private var initialDragHeight: CGFloat?
 
   private var items: [HistoryItemDecorator] { app.history.items.toArray() }
-  private var chosen: HistoryItemDecorator? { app.navigator.leadHistoryItem }
+  private var selected: UUID? { app.navigator.leadHistoryItem?.id }
+  private var panel: FloatingPanel<ContentView>? { app.appDelegate?.panel }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 10) {
-      HStack(spacing: 12) {
-        Image(systemName: "clipboard")
-          .font(.system(size: 20, weight: .medium))
-          .foregroundStyle(Color.accentColor)
-        Text("Clipboard").font(.system(size: 18, weight: .semibold))
-        Text("\(items.count)")
-          .font(.system(size: 12, weight: .medium, design: .monospaced))
-          .foregroundStyle(.secondary)
-        Spacer(minLength: 12)
-        HStack(spacing: 8) {
-          Image(systemName: "magnifyingglass")
-            .foregroundStyle(.secondary)
-          TextField("Search clipboard", text: $app.history.searchQuery)
-            .textFieldStyle(.plain)
-            .focused($searchFocused)
-          if !app.history.searchQuery.isEmpty {
-            Button {
-              app.history.searchQuery = ""
-              searchFocused = true
-            } label: {
-              Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Clear search")
-          }
-        }
-        .padding(.horizontal, 11)
-        .padding(.vertical, 8)
-        .background(.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
-        .frame(maxWidth: 450)
-
-        Menu {
-          Button("Settings…") {
-            app.popup.close()
-            app.openPreferences()
-          }
-          Button("Compact list") {
-            app.popup.close()
-            Defaults[.shelfMode] = false
-          }
-          Button("Allow automatic paste…") {
-            app.popup.close()
-            Accessibility.check()
-          }
-          Divider()
-          Button("Quit Maccy Extended") { app.quit() }
-        } label: {
-          Image(systemName: "ellipsis.circle").font(.system(size: 19))
-        }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .accessibilityLabel("Clipboard options")
-      }
-
-      if items.isEmpty {
-        VStack(spacing: 8) {
+    let clips = items
+    VStack(spacing: 0) {
+      resizeHandle
+      toolbar
+        .padding(.horizontal, 26)
+        .frame(height: 47)
+      if clips.isEmpty {
+        VStack(spacing: 7) {
           Image(systemName: app.history.searchQuery.isEmpty ? "clipboard" : "magnifyingglass")
-            .font(.system(size: 26, weight: .light))
-            .foregroundStyle(.secondary)
-          Text(app.history.searchQuery.isEmpty ? "Copy something to get started" : "No matching clips")
+            .font(.system(size: 26, weight: .light)).foregroundStyle(.secondary)
+          Text(!app.history.searchQuery.isEmpty ? "No matching clips" :
+               app.history.shelfPinnedOnly ? "Right-click a clip and choose Pin" : "Copy something to get started")
             .font(.system(size: 15, weight: .medium))
-          if app.history.searchQuery.isEmpty {
-            Text("Text, images and files will appear here.").foregroundStyle(.secondary)
-          }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
       } else {
-        ScrollViewReader { proxy in
-          ScrollView(.horizontal) {
-            LazyHStack(spacing: 12) {
-              ForEach(items) { item in
-                ShelfCard(item: item, selected: chosen?.id == item.id)
-                  .frame(width: cardWidth)
-                  .id(item.id)
-                  .onTapGesture {
-                    app.navigator.select(item: item)
-                    app.history.select(item, flags: [])
-                  }
-                  .contextMenu {
-                    Button(pasteByDefault ? "Paste" : "Copy") {
-                      app.history.select(item, flags: [])
-                    }
-                    Button(item.isPinned ? "Unpin" : "Pin") { app.history.togglePin(item) }
-                    Button("Delete", role: .destructive) { app.history.delete(item) }
-                  }
-              }
-            }
-            .padding(.horizontal, 2)
-            .padding(.vertical, 3)
-          }
-          .scrollIndicators(.automatic)
-          .onChange(of: app.navigator.scrollTarget) { _, target in
-            guard let target else { return }
-            withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(target, anchor: .center) }
-          }
-          .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { note in
-            if note.object as? NSWindow === app.appDelegate?.panel, let id = chosen?.id {
-              proxy.scrollTo(id, anchor: .leading)
-            }
-          }
-        }
+        ShelfScroller(items: clips, selected: selected, cardWidth: cardWidth)
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
       }
-
-      HStack(spacing: 16) {
-        Label("Navigate", systemImage: "arrow.left.and.right")
-        Label(pasteByDefault ? "Paste" : "Copy", systemImage: "return")
-        Text("Esc  Close")
-        Spacer()
-        if !Accessibility.allowed && pasteByDefault {
-          Button("Enable auto-paste") {
-            app.popup.close()
-            Accessibility.check()
-          }
-          .buttonStyle(.borderless)
-          .foregroundStyle(Color.accentColor)
-          .help("Allows Maccy Extended to send the paste shortcut. Review the system permission prompt.")
-        }
-      }
-      .font(.system(size: 11, weight: .medium))
-      .foregroundStyle(.secondary)
     }
-    .padding(16)
-    .frame(maxWidth: .infinity, maxHeight: .infinity)
-    .background(.regularMaterial)
-    .onAppear { searchFocused = true }
+    .background {
+      VisualEffectView(material: .hudWindow)
+        .overlay(.primary.opacity(0.03))
+    }
+    .overlay(alignment: .top) { Rectangle().fill(.white.opacity(0.2)).frame(height: 1) }
     .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { note in
-      if note.object as? NSWindow === app.appDelegate?.panel {
-        searchFocused = true
-        if chosen == nil { app.navigator.select(item: items.first) }
+      guard note.object as? NSWindow === panel else { return }
+      canPaste = Accessibility.allowed
+    }
+    .onReceive(NotificationCenter.default.publisher(for: .focusShelfSearch)) { note in
+      guard note.object as? NSWindow === panel else { return }
+      searchFocused = true
+    }
+    .onChange(of: clips.map(\.id), initial: true) { _, ids in
+      if ids.isEmpty { panel?.closeShelfPreview() }
+      if selected.map({ !ids.contains($0) }) ?? true {
+        app.navigator.select(item: clips.first)
       }
     }
-    .onChange(of: items.map(\.id)) { _, ids in
-      if chosen.map({ !ids.contains($0.id) }) ?? true {
-        app.navigator.select(item: items.first)
-      }
-    }
-  }
-}
-
-private struct ShelfCard: View {
-  let item: HistoryItemDecorator
-  let selected: Bool
-
-  @State private var image: NSImage?
-
-  private var link: URL? {
-    let text = item.text.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard let url = URL(string: text), let scheme = url.scheme?.lowercased(),
-          ["http", "https"].contains(scheme), url.host != nil,
-          !text.contains(where: { $0.isWhitespace }) else { return nil }
-    return url
   }
 
-  private var kind: (String, String) {
-    if item.hasFileURLs { return ("Files", "doc.on.doc") }
-    if item.hasImage { return ("Image", "photo") }
-    if link != nil { return ("Link", "link") }
-    return ("Text", "text.alignleft")
-  }
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 9) {
-      HStack(spacing: 6) {
-        Image(systemName: kind.1)
-          .font(.system(size: 12, weight: .semibold))
-          .foregroundStyle(Color.accentColor)
-        Text(kind.0).font(.system(size: 12, weight: .semibold))
-        Spacer(minLength: 0)
-        if item.isPinned {
-          Image(systemName: "pin.fill").font(.system(size: 10))
-            .foregroundStyle(Color.accentColor)
-        }
-        Text(item.item.lastCopiedAt, style: .relative)
-          .lineLimit(1)
-          .font(.system(size: 10))
-          .foregroundStyle(.secondary)
-      }
-      Group {
-        if item.hasImage, !item.hasFileURLs {
-          if let image {
-            Image(nsImage: image)
-              .resizable().scaledToFit()
-              .frame(maxWidth: .infinity, maxHeight: .infinity)
-          } else {
-            Image(systemName: "photo").font(.largeTitle)
-              .foregroundStyle(.secondary)
-              .frame(maxWidth: .infinity, maxHeight: .infinity)
+  private var toolbar: some View {
+    ZStack {
+      HStack(spacing: 16) {
+        if !canPaste {
+          Button("Enable auto-paste…") {
+            panel?.dismissForPaste()
+            canPaste = Accessibility.check()
           }
-        } else if let link {
-          VStack(alignment: .leading, spacing: 6) {
-            Text(link.host ?? "Link")
-              .font(.system(size: 15, weight: .semibold))
-              .lineLimit(2)
-            Text(link.absoluteString)
-              .font(.system(size: 12))
-              .foregroundStyle(.secondary)
-              .lineLimit(4)
-          }
-          .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+          .buttonStyle(.borderedProminent)
+          .help("Allow Maccy Extended to send ⌘V. You can also press ⌘V yourself after choosing a clip.")
         } else {
-          Text((item.text.isEmpty ? item.title : item.text).removingScalarsUnsafeForTitleLayout().shortened(to: 1400))
-            .font(.system(size: 13))
-            .lineLimit(6)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+          Button {
+            panel?.toggleShelfPreview()
+          } label: {
+            Image(systemName: "eye").font(.system(size: 17, weight: .medium))
+          }
+          .buttonStyle(.plain)
+          .help("Preview (Space)")
+          .accessibilityLabel("Preview")
+          .disabled(selected == nil)
         }
-      }
-      .frame(maxWidth: .infinity, maxHeight: .infinity)
-      .clipped()
-      Divider().opacity(0.6)
-      HStack {
-        Text(item.application ?? "Clipboard")
-          .lineLimit(1)
-          .foregroundStyle(.secondary)
         Spacer()
-        if selected {
-          Image(systemName: "return").foregroundStyle(Color.accentColor)
-        }
+        options
       }
-      .font(.system(size: 11, weight: .medium))
+
+      HStack(spacing: 8) {
+        if app.popup.shelfSearching {
+          searchField.onAppear { searchFocused = true }
+        } else {
+          Button {
+            panel?.focusShelfSearch()
+          } label: {
+            Image(systemName: "magnifyingglass")
+              .font(.system(size: 17, weight: .medium))
+              .frame(width: 31, height: 31)
+          }
+          .buttonStyle(.plain)
+          .help("Type to search (⌘F)")
+          .accessibilityLabel("Search clipboard")
+        }
+        tab("Clipboard", icon: "clock.arrow.circlepath", pinned: false)
+        tab("Pinned", icon: "pin.fill", pinned: true)
+      }
+      .fixedSize(horizontal: true, vertical: false)
     }
-    .padding(12)
-    .frame(maxHeight: .infinity)
-    .background(
-      RoundedRectangle(cornerRadius: 13)
-        .fill(selected ? Color.accentColor.opacity(0.13) : Color.primary.opacity(0.055))
-    )
-    .overlay {
-      RoundedRectangle(cornerRadius: 13)
-        .strokeBorder(selected ? Color.accentColor : Color.primary.opacity(0.11), lineWidth: selected ? 2 : 1)
+    .padding(.bottom, 10)
+  }
+
+  private func tab(_ title: LocalizedStringKey, icon: String, pinned: Bool) -> some View {
+    let active = app.history.shelfPinnedOnly == pinned
+    return Button {
+      app.history.shelfPinnedOnly = pinned
+      app.navigator.select(item: app.history.items.first)
+    } label: {
+      HStack(spacing: 6) {
+        Image(systemName: icon).foregroundStyle(pinned ? Color.orange : .primary)
+        Text(title)
+      }
+      .font(.system(size: 14, weight: .medium))
+      .padding(.horizontal, 13)
+      .frame(height: 31)
+      .background(.primary.opacity(active ? 0.11 : 0), in: Capsule())
+      .contentShape(Capsule())
     }
-    .contentShape(RoundedRectangle(cornerRadius: 13))
-    .accessibilityElement(children: .combine)
-    .accessibilityLabel(item.accessibilityLabel)
-    .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
-    .task(id: item.id) {
-      if item.hasImage { image = item.item.image?.resized(to: NSSize(width: 500, height: 320)) }
+    .buttonStyle(.plain)
+    .accessibilityAddTraits(active ? .isSelected : [])
+  }
+
+  private var resizeHandle: some View {
+    Capsule().fill(.secondary.opacity(0.45))
+      .frame(width: 43, height: 4)
+      .frame(maxWidth: .infinity).frame(height: 15)
+      .contentShape(Rectangle())
+      .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
+        .onChanged { _ in
+          guard let panel else { return }
+          let y = NSEvent.mouseLocation.y
+          if initialDragHeight == nil { initialDragHeight = panel.frame.maxY - y }
+          panel.resizeShelf(to: y - panel.frame.minY + (initialDragHeight ?? 0))
+        }
+        .onEnded { _ in
+          if let panel { Defaults[.shelfHeight] = panel.frame.height }
+          initialDragHeight = nil
+        })
+      .help("Drag to resize the clipboard")
+  }
+
+  private var searchField: some View {
+    HStack(spacing: 7) {
+      Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+      TextField("Search clipboard", text: $app.history.searchQuery)
+        .textFieldStyle(.plain)
+        .focused($searchFocused)
+        .accessibilityIdentifier("shelf-search")
+      if app.history.searchQuery.isEmpty {
+        Text("⌘F").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
+      } else {
+        Button {
+          app.history.searchQuery = ""
+          searchFocused = true
+        } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+          .buttonStyle(.plain)
+          .accessibilityLabel("Clear search")
+      }
     }
+    .padding(.horizontal, 11)
+    .frame(width: 246, height: 31)
+    .background(.primary.opacity(0.075), in: RoundedRectangle(cornerRadius: 10))
+  }
+
+  private var options: some View {
+    Menu {
+      Button("Paste     ↩") {
+        if let item = app.navigator.leadHistoryItem { app.popup.acceptShelfItem(item) }
+      }.disabled(selected == nil)
+      Button("Paste as Plain Text     ⇧↩") {
+        if let item = app.navigator.leadHistoryItem { app.popup.acceptShelfItem(item, flags: .shift) }
+      }.disabled(selected == nil)
+      Divider()
+      Button("Settings…") {
+        panel?.dismissForPaste()
+        app.openPreferences()
+      }
+      Button("Compact list") {
+        panel?.dismissForPaste()
+        Defaults[.shelfMode] = false
+      }
+      Button("Allow automatic paste…") {
+        panel?.dismissForPaste()
+        canPaste = Accessibility.check()
+      }
+      Divider()
+      Button("Quit Maccy Extended") { app.quit() }
+    } label: {
+      Image(systemName: "ellipsis").font(.system(size: 17, weight: .semibold)).frame(height: 31)
+    }
+    .menuStyle(.borderlessButton)
+    .menuIndicator(.hidden)
+    .fixedSize()
+    .accessibilityLabel("Clipboard options")
   }
 }

@@ -9,6 +9,7 @@ struct GeneralSettingsPane: View {
     string: "x-apple.systempreferences:com.apple.preference.notifications?id=\(Bundle.main.bundleIdentifier ?? "")"
   )
 
+  @Default(.shelfMode) private var shelfMode
   @Default(.searchMode) private var searchMode
 
   @State private var copyModifier = HistoryItemAction.copy.modifierFlags.description
@@ -78,25 +79,30 @@ struct GeneralSettingsPane: View {
         bottomDivider: true,
         label: { Text("Behavior", tableName: "GeneralSettings") }
       ) {
-        Defaults.Toggle(key: .pasteByDefault) {
-          Text("PasteAutomatically", tableName: "GeneralSettings")
-        }
-        .onChange(refreshModifiers)
-        .fixedSize()
+        if shelfMode {
+          Text("Return pastes the selected clip. Shift-Return pastes plain text. ⌘C copies the clip without pasting.")
+            .fixedSize(horizontal: false, vertical: true)
+        } else {
+          Defaults.Toggle(key: .pasteByDefault) {
+            Text("PasteAutomatically", tableName: "GeneralSettings")
+          }
+          .onChange(refreshModifiers)
+          .fixedSize()
 
-        Defaults.Toggle(key: .removeFormattingByDefault) {
-          Text("PasteWithoutFormatting", tableName: "GeneralSettings")
-        }
-        .onChange(refreshModifiers)
-        .fixedSize()
+          Defaults.Toggle(key: .removeFormattingByDefault) {
+            Text("PasteWithoutFormatting", tableName: "GeneralSettings")
+          }
+          .onChange(refreshModifiers)
+          .fixedSize()
 
-        Text(String(
-          format: NSLocalizedString("Modifiers", tableName: "GeneralSettings", comment: ""),
-          copyModifier, pasteModifier, pasteWithoutFormatting
-        ))
-        .fixedSize(horizontal: false, vertical: true)
-        .foregroundStyle(.gray)
-        .controlSize(.small)
+          Text(String(
+            format: NSLocalizedString("Modifiers", tableName: "GeneralSettings", comment: ""),
+            copyModifier, pasteModifier, pasteWithoutFormatting
+          ))
+          .fixedSize(horizontal: false, vertical: true)
+          .foregroundStyle(.gray)
+          .controlSize(.small)
+        }
       }
 
       Settings.Section(title: "") {

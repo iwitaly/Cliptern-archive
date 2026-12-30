@@ -15,8 +15,11 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
 
   var pasteStack: PasteStack?
 
+  var shelfPinnedOnly = false
+
   var items: ConcatenatedCollection<HistoryItemDecorator> {
-    switch Defaults[.pinTo] {
+    if shelfPinnedOnly { return ConcatenatedCollection(pinnedItems, []) }
+    return switch Defaults[.pinTo] {
     case .top:
       ConcatenatedCollection(pinnedItems, unpinnedItems)
     case .bottom:
@@ -58,10 +61,11 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
   }
 
   var pressedShortcutItem: HistoryItemDecorator? {
-    guard let event = NSApp.currentEvent else {
-      return nil
-    }
+    NSApp.currentEvent.flatMap { shortcutItem(for: $0) }
+  }
 
+  func shortcutItem(for event: NSEvent) -> HistoryItemDecorator? {
+    guard event.type == .keyDown else { return nil }
     let modifierFlags = event.modifierFlags
       .intersection(.deviceIndependentFlagsMask)
       .subtracting(.capsLock)
@@ -164,7 +168,7 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
 
   @discardableResult
   @MainActor
-  func add(_ item: HistoryItem) -> HistoryItemDecorator {
+  func add(_ item: HistoryItem, copiedFrom source: String? = nil) -> HistoryItemDecorator {
     if #available(macOS 15.0, *) {
       try? History.shared.insertIntoStorage(item)
     } else {
@@ -181,9 +185,9 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
       item.numberOfCopies += existingHistoryItem.numberOfCopies
       item.pin = existingHistoryItem.pin
       item.title = existingHistoryItem.title
-      if !item.fromMaccy {
-        item.application = existingHistoryItem.application
-      }
+      // A new external copy updates the source. Replaying a clip should never
+      // attribute it to its destination. transferContents may replace the marker.
+      item.application = source ?? existingHistoryItem.application ?? item.application
       logger.info("Removing duplicate history item")
       if let existingDecorator = firstStoredItem(where: { $0.item == existingHistoryItem }) {
         cleanup(existingDecorator)

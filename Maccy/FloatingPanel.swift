@@ -7,6 +7,9 @@ class FloatingPanel<Content: View>: NSPanel, NSWindowDelegate {
   var isPresented: Bool = false
   var statusBarButton: NSStatusBarButton?
   let onClose: () -> Void
+  private var inspector: NSPanel?
+  private var pendingClose: DispatchWorkItem?
+  var isShelfPreviewVisible: Bool { inspector?.isVisible == true }
 
   override var isMovable: Bool {
     get { !Defaults[.shelfMode] && Defaults[.popupPosition] != .statusItem }
@@ -36,6 +39,7 @@ class FloatingPanel<Content: View>: NSPanel, NSWindowDelegate {
     delegate = self
 
     animationBehavior = .none
+    isReleasedWhenClosed = false
     isFloatingPanel = true
     // TODO: Automatically detect Chrome autofill that uses window layer 999 and set to screenSaver (1000). See #1403.
     level = .statusBar
@@ -52,7 +56,7 @@ class FloatingPanel<Content: View>: NSPanel, NSWindowDelegate {
     standardWindowButton(.miniaturizeButton)?.isHidden = true
     standardWindowButton(.zoomButton)?.isHidden = true
 
-    contentView = NSHostingView(
+    let host = NSHostingView(
       rootView: FloatingPanelRootView(
         content: view(),
         onWindowDragEnded: { [weak self] in
@@ -60,11 +64,13 @@ class FloatingPanel<Content: View>: NSPanel, NSWindowDelegate {
         }
       )
     )
+    host.sizingOptions = []
+    contentView = host
     applyRoundedCorners()
   }
 
   private func applyRoundedCorners() {
-    let radius = Popup.cornerRadius + Popup.horizontalPadding
+    let radius = Defaults[.shelfMode] ? 24 : Popup.cornerRadius + Popup.horizontalPadding
 
     for view in [contentView, contentView?.superview].compactMap({ $0 }) {
       view.wantsLayer = true
@@ -83,21 +89,35 @@ class FloatingPanel<Content: View>: NSPanel, NSWindowDelegate {
   }
 
   func open(height: CGFloat, at popupPosition: PopupPosition = Defaults[.popupPosition]) {
+    pendingClose?.cancel()
+    pendingClose = nil
+    ignoresMouseEvents = false
+    contentView?.layer?.removeAnimation(forKey: "shelfSlide")
+    isMovableByWindowBackground = !Defaults[.shelfMode]
     if Defaults[.shelfMode] {
-      let active = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
-      guard let frame = active?.visibleFrame else { return }
-      let width = min(frame.width - 32, 1600)
-      let height = min(CGFloat(Defaults[.shelfHeight]), frame.height - 32)
+      let app = AppState.shared
+      app.popup.prepareShelf()
+      let displays = NSScreen.screens
+      let activeWindow = NSWorkspace.shared.frontmostApplication?.windowFrame
+      let activeScreen = activeWindow.flatMap { window in
+        displays.first { $0.frame.contains(CGPoint(x: window.midX, y: window.midY)) }
+      }
+      let pointerScreen = displays.first { $0.frame.contains(NSEvent.mouseLocation) }
+      guard let display = (popupPosition == .statusItem ? pointerScreen : activeScreen)
+        ?? pointerScreen ?? NSScreen.main else { return }
       styleMask.remove(.resizable)
-      setFrame(NSRect(x: frame.midX - width / 2, y: frame.minY + 12,
-                      width: width, height: height), display: true)
-      AppState.shared.history.searchQuery = ""
-      AppState.shared.navigator.select(item: AppState.shared.history.items.first)
+      applyRoundedCorners()
+      setFrame(Self.shelfFrame(on: display.frame, height: Defaults[.shelfHeight]), display: false)
+      app.history.searchQuery = ""
+      app.navigator.select(item: app.history.items.first)
       isPresented = true
+      contentView?.layoutSubtreeIfNeeded()
+      animateShelf(entering: true)
       orderFrontRegardless()
       makeKey()
       return
     }
+    applyRoundedCorners()
     styleMask.insert(.resizable)
     let size = Defaults[.windowSize]
     let miniumHeight: CGFloat = AppState.shared.popup.minimumHeight
@@ -114,6 +134,92 @@ class FloatingPanel<Content: View>: NSPanel, NSWindowDelegate {
         self.statusBarButton?.isHighlighted = true
       }
     }
+  }
+
+  // Use the physical frame including the Dock area, also on offset displays.
+  static func shelfFrame(on display: NSRect, height: CGFloat) -> NSRect {
+    NSRect(origin: display.origin, size: NSSize(
+      width: display.width, height: min(max(220, height.rounded()), 400, display.height)
+    ))
+  }
+
+  override func constrainFrameRect(_ rect: NSRect, to screen: NSScreen?) -> NSRect {
+    if Defaults[.shelfMode] { return rect }
+    return super.constrainFrameRect(rect, to: screen)
+  }
+
+  func resizeShelf(to height: CGFloat) {
+    guard isPresented, Defaults[.shelfMode], let screen else { return }
+    setFrame(Self.shelfFrame(on: screen.frame, height: height), display: true)
+    positionInspector()
+  }
+
+  override func sendEvent(_ event: NSEvent) {
+    if Defaults[.shelfMode], event.type == .keyDown,
+       AppState.shared.popup.handleShelfKey(event) == nil { return }
+    super.sendEvent(event)
+  }
+
+  func focusShelfSearch() {
+    AppState.shared.popup.shelfSearching = true
+    NotificationCenter.default.post(name: .focusShelfSearch, object: self)
+  }
+
+  func toggleShelfPreview() {
+    if isShelfPreviewVisible { closeShelfPreview(); return }
+    guard AppState.shared.navigator.leadHistoryItem != nil else { return }
+    let preview = ShelfPreviewPanel(
+      contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false
+    )
+    preview.isReleasedWhenClosed = false
+    preview.backgroundColor = .clear
+    preview.isOpaque = false
+    preview.isMovable = false
+    preview.hidesOnDeactivate = false
+    preview.hasShadow = true
+    preview.level = level
+    preview.animationBehavior = .none
+    let host = NSHostingView(rootView: ShelfInspector())
+    host.sizingOptions = []
+    preview.contentView = host
+    inspector = preview
+    positionInspector()
+    guard inspector != nil else { return }
+    addChildWindow(preview, ordered: .above)
+    preview.orderFrontRegardless()
+  }
+
+  private func positionInspector() {
+    guard let inspector, let screen else { return }
+    let width = min(800, frame.width - 48)
+    let height = min(600, screen.visibleFrame.maxY - frame.maxY - 40)
+    guard height > 110 else { self.inspector = nil; return }
+    inspector.setFrame(NSRect(
+      x: frame.midX - width / 2, y: frame.maxY + 18, width: width, height: height
+    ), display: true)
+  }
+
+  func closeShelfPreview() {
+    guard let inspector else { return }
+    removeChildWindow(inspector)
+    inspector.orderOut(nil)
+    self.inspector = nil
+  }
+
+  private func animateShelf(entering: Bool) {
+    guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+          let layer = contentView?.layer else { return }
+    let displacement = (layer.superlayer?.isGeometryFlipped == true ? 1 : -1) * frame.height
+    let slide = CABasicAnimation(keyPath: "transform.translation.y")
+    slide.fromValue = entering ? displacement : 0
+    slide.toValue = entering ? 0 : displacement
+    slide.duration = entering ? 0.235 : 0.14
+    slide.timingFunction = entering
+      ? CAMediaTimingFunction(controlPoints: 0.18, 0.84, 0.22, 1)
+      : CAMediaTimingFunction(controlPoints: 0.48, 0, 0.88, 0.5)
+    slide.isRemovedOnCompletion = entering
+    slide.fillMode = .forwards
+    layer.add(slide, forKey: "shelfSlide")
   }
 
   func verticallyResize(to newHeight: CGFloat) {
@@ -229,14 +335,39 @@ class FloatingPanel<Content: View>: NSPanel, NSWindowDelegate {
   override func resignKey() {
     super.resignKey()
     // Don't hide while a modal interaction from this panel is active.
-    if NSApp.alertWindow == nil && !AppState.shared.suppressPopupAutoClose {
+    if isPresented && NSApp.alertWindow == nil && !AppState.shared.suppressPopupAutoClose {
       close()
     }
   }
 
   override func close() {
+    guard isPresented else { return }
+    if Defaults[.shelfMode], isKeyWindow, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+      isPresented = false
+      closeShelfPreview()
+      ignoresMouseEvents = true
+      animateShelf(entering: false)
+      let finish = DispatchWorkItem { [weak self] in
+        guard let self, !self.isPresented else { return }
+        self.dismissForPaste()
+      }
+      pendingClose = finish
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.14, execute: finish)
+    } else {
+      dismissForPaste()
+    }
+  }
+
+  // Never delay delivery of the paste shortcut for an exit animation.
+  func dismissForPaste() {
+    isPresented = false
+    pendingClose?.cancel()
+    pendingClose = nil
+    closeShelfPreview()
     super.close()
     let appState = AppState.shared
+    appState.history.shelfPinnedOnly = false
+    appState.popup.shelfSearching = false
     appState.preview.state = .closed
     appState.isEditingItem = false
     appState.navigator.isDragAndDropInProgress = false
@@ -266,6 +397,23 @@ private struct FloatingPanelRootView<Content: View>: View {
         // The safe area is ignored because the title bar still interferes with the geometry
         .ignoresSafeArea()
         .gesture(DragGesture().onEnded { _ in onWindowDragEnded() })
+    }
+  }
+}
+
+extension Notification.Name {
+  static let focusShelfSearch = NSNotification.Name("MaccyExtended.focusShelfSearch")
+}
+
+private final class ShelfPreviewPanel: NSPanel {
+  override var canBecomeKey: Bool { false }
+  override var canBecomeMain: Bool { false }
+}
+
+private struct ShelfInspector: View {
+  var body: some View {
+    if let item = AppState.shared.navigator.leadHistoryItem {
+      ShelfDetail(item: item)
     }
   }
 }

@@ -13,7 +13,10 @@ class Notifier {
   }
 
   static func notify(body: String?, sound: NSSound?) {
-    guard let body else { return }
+    #if DEBUG
+    if History.isRunningUnitTests { return }
+    #endif
+    guard body != nil else { return }
 
     authorize()
 

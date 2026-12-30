@@ -10,7 +10,11 @@ class Clipboard {
   private var onNewCopyHooks: [OnNewCopyHook] = []
   var changeCount: Int
 
+  #if DEBUG
+  let pasteboard = History.isRunningUnitTests ? NSPasteboard.withUniqueName() : NSPasteboard.general
+  #else
   private let pasteboard = NSPasteboard.general
+  #endif
 
   private var timer: Timer?
 
@@ -41,6 +45,12 @@ class Clipboard {
 
   init() {
     changeCount = pasteboard.changeCount
+    NSWorkspace.shared.notificationCenter.addObserver(
+      self,
+      selector: #selector(sourceApplicationDidDeactivate(_:)),
+      name: NSWorkspace.didDeactivateApplicationNotification,
+      object: nil
+    )
   }
 
   func onNewCopy(_ hook: @escaping OnNewCopyHook) {
@@ -85,11 +95,13 @@ class Clipboard {
   func copy(_ item: HistoryItem?, removeFormatting: Bool = false) {
     guard let item else { return }
 
-    pasteboard.clearContents()
     var contents = item.contents
-
-    if removeFormatting {
-      contents = clearFormatting(contents)
+    let text = removeFormatting ? ShelfAction.plainText(item.text, rtf: item.rtf, html: item.html) : nil
+    pasteboard.clearContents()
+    if let text {
+      pasteboard.setString(text, forType: .string)
+      // Keep file URLs so multiple copied files can still be pasted. See #962.
+      contents = contents.filter { $0.type == NSPasteboard.PasteboardType.fileURL.rawValue }
     }
 
     for content in contents {
@@ -107,7 +119,7 @@ class Clipboard {
       pasteItem.setData(value, forType: NSPasteboard.PasteboardType(item.type))
       return pasteItem
     }
-    pasteboard.writeObjects(fileURLItems)
+    if !fileURLItems.isEmpty { pasteboard.writeObjects(fileURLItems) }
 
     pasteboard.setString("", forType: .fromMaccy)
     pasteboard.setString(item.application ?? "", forType: .source)
@@ -119,10 +131,28 @@ class Clipboard {
     }
   }
 
-  // Based on https://github.com/Clipy/Clipy/blob/develop/Clipy/Sources/Services/PasteService.swift.
-  func paste() {
+  @MainActor
+  func pasteAfterClosingShelf(to target: NSRunningApplication) {
+    let version = pasteboard.changeCount
     guard Accessibility.check() else { return }
 
+    // Let the nonactivating panel release keyboard focus. Never deliver a
+    // pending paste to a different app or paste a newer clipboard by accident.
+    Task { @MainActor in
+      try? await Task.sleep(for: .milliseconds(45))
+      guard !target.isTerminated, sourceApp == target,
+            pasteboard.changeCount == version, AppState.shared.popup.isClosed() else { return }
+      postPaste(to: target)
+    }
+  }
+
+  func paste() {
+    guard Accessibility.check() else { return }
+    postPaste()
+  }
+
+  // Based on https://github.com/Clipy/Clipy/blob/develop/Clipy/Sources/Services/PasteService.swift.
+  private func postPaste(to target: NSRunningApplication? = nil) {
     // Add flag that left/right modifier key has been pressed.
     // See https://github.com/TermiT/Flycut/pull/18 for details.
     let cmdFlag = CGEventFlags(rawValue: UInt64(KeyChord.pasteKeyModifiers.rawValue) | 0x000008)
@@ -135,17 +165,25 @@ class Clipboard {
       vCode = KeyChord.pasteKey.QWERTYKeyCode
     }
 
-    let source = CGEventSource(stateID: .combinedSessionState)
-    // Disable local keyboard events while pasting
-    source?.setLocalEventsFilterDuringSuppressionState([.permitLocalMouseEvents, .permitSystemDefinedEvents],
-                                                       state: .eventSuppressionStateSuppressionInterval)
+    // The shelf has already stripped formatting for Shift+Return. Do not
+    // carry physical modifier state into the synthesized paste shortcut.
+    let source = CGEventSource(stateID: target == nil ? .combinedSessionState : .privateState)
+    if target == nil {
+      source?.setLocalEventsFilterDuringSuppressionState([.permitLocalMouseEvents, .permitSystemDefinedEvents],
+                                                         state: .eventSuppressionStateSuppressionInterval)
+    }
 
     let keyVDown = CGEvent(keyboardEventSource: source, virtualKey: vCode, keyDown: true)
     let keyVUp = CGEvent(keyboardEventSource: source, virtualKey: vCode, keyDown: false)
     keyVDown?.flags = cmdFlag
     keyVUp?.flags = cmdFlag
-    keyVDown?.post(tap: .cgSessionEventTap)
-    keyVUp?.post(tap: .cgSessionEventTap)
+    if let target {
+      keyVDown?.postToPid(target.processIdentifier)
+      keyVUp?.postToPid(target.processIdentifier)
+    } else {
+      keyVDown?.post(tap: .cgSessionEventTap)
+      keyVUp?.post(tap: .cgSessionEventTap)
+    }
   }
 
   func clear() {
@@ -158,7 +196,21 @@ class Clipboard {
 
   @objc
   @MainActor
-  func checkForChangesInPasteboard() { // swiftlint:disable:this cyclomatic_complexity
+  private func sourceApplicationDidDeactivate(_ notification: Notification) {
+    // A quick Copy → Command-Tab can happen between timer ticks. Attribute
+    // pending changes to the app the user just left, including for ignore rules.
+    let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+    recordPasteboardChanges(copiedFrom: app?.bundleIdentifier)
+  }
+
+  @objc
+  @MainActor
+  func checkForChangesInPasteboard() {
+    recordPasteboardChanges(copiedFrom: nil)
+  }
+
+  @MainActor
+  private func recordPasteboardChanges(copiedFrom source: String?) { // swiftlint:disable:this cyclomatic_complexity
     guard pasteboard.changeCount != changeCount else {
       return
     }
@@ -187,7 +239,8 @@ class Clipboard {
       return
     }
 
-    if let sourceAppBundle = sourceApp?.bundleIdentifier, shouldIgnore(sourceAppBundle) {
+    let sourceAppBundle = source ?? sourceApp?.bundleIdentifier
+    if let sourceAppBundle, shouldIgnore(sourceAppBundle) {
       return
     }
 
@@ -233,7 +286,13 @@ class Clipboard {
       try? History.shared.insertIntoStorage(historyItem)
     }
 
-    historyItem.application = sourceApp?.bundleIdentifier
+    if historyItem.fromMaccy {
+      // Plain-text conversion may create a new history entry with no
+      // matching rich item. Retain its original app even in that case.
+      historyItem.application = pasteboard.string(forType: .source).flatMap { $0.isEmpty ? nil : $0 }
+    } else {
+      historyItem.application = sourceAppBundle
+    }
     historyItem.title = historyItem.generateTitle()
 
     onNewCopyHooks.forEach({ $0(historyItem) })
@@ -307,25 +366,5 @@ class Clipboard {
 
     NSApp.activate(ignoringOtherApps: true)
     NSApp.hide(self)
-  }
-
-  private func clearFormatting(_ contents: [HistoryItemContent]) -> [HistoryItemContent] {
-    var newContents: [HistoryItemContent] = contents
-    let stringContents = contents.filter { NSPasteboard.PasteboardType($0.type) == .string }
-
-    // If there is no string representation of data,
-    // behave like we didn't have to remove formatting.
-    if !stringContents.isEmpty {
-      newContents = stringContents
-
-      // Preserve file URLs.
-      // https://github.com/p0deje/Maccy/issues/962
-      let fileURLContents = contents.filter { NSPasteboard.PasteboardType($0.type) == .fileURL }
-      if !fileURLContents.isEmpty {
-        newContents += fileURLContents
-      }
-    }
-
-    return newContents
   }
 }

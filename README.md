@@ -2,11 +2,13 @@
 
 A local MIT-licensed fork of [Maccy](https://github.com/p0deje/Maccy), with an original horizontal clipboard shelf.
 
-- **⌘ ⇧ V** opens the shelf on the screen under the pointer; Esc closes it.
-- Search instantly, navigate the cards with the arrow keys, press Return or click to paste.
-- Text, links, images and files use the original Maccy history engine. Right-click a clip to pin or delete it.
-- The menu at the top right opens Settings or switches back to the classic list. Appearance settings let you adjust card width and shelf height.
-- Default: automatic paste. To enable it, approve the system event-posting permission for Maccy Extended only (macOS 27.3: Privacy & Security → System & App Protection Override). You can use ⌘ V manually if permission is not granted.
+- **⌘ ⇧ V** opens the shelf across the bottom of the active display. Drag the top edge to adjust its height.
+- Use **← / →**, the trackpad, or the mouse wheel to browse. **⌘↑ / ⌘↓** move to the first or last clip. Click to select.
+- **Return** or a double-click pastes the original. **Shift-Return** pastes plain text. **⌘C** or **Option-Return** copies without pasting. **⌘1…9** selects and pastes directly. Hold Shift for plain text.
+- **Space** toggles the large preview. The arrow keys still work while it is open. Start typing or use **⌘F** to search. Escape backs out of the preview, query, search field and shelf in that order.
+- Each card includes its source when available. Thumbnails are generated locally for image data and accessible image or PDF files. Inaccessible files show a file icon. Links show the domain and URL without contacting the site.
+- Right-click a clip to pin it or choose another action. The Pinned tab shows only pins. The top-right menu opens Settings or switches to the classic list.
+- The shelf uses fixed paste shortcuts. The automatic paste and formatting preferences in the classic list apply only to that mode. If macOS does not permit posting the paste shortcut, the selected clip remains on the clipboard for manual **⌘V**. Use **Enable auto-paste…** to request permission.
 - Bundle ID `io.iwitaly.MaccyExtended`; separate preferences and history database. The upstream updater is removed to prevent accidental replacement of this fork.
 - If Paste, Raycast or the original Maccy already owns ⌘ ⇧ V, disable or change that shortcut there. No need to delete the original application.
 - Clipboard history is local, not synced or uploaded by this fork. Standard Maccy ignore rules remain in place; configure ignored apps in Settings.
@@ -14,6 +16,11 @@ A local MIT-licensed fork of [Maccy](https://github.com/p0deje/Maccy), with an o
 ## Local build
 
 Open `Maccy.xcodeproj` in Xcode and run the Maccy scheme on My Mac, or run `./build-local.sh`. The script creates `artifacts/Maccy Extended.app`. A local ad-hoc signature is used for personal use; it is not a notarized distribution release. The application must be approved separately for auto-paste after installing or rebuilding.
+
+## Tests
+
+Run the isolated shortcut tests with \`swiftc Maccy/ShelfCommands.swift Tests/ShelfCommandsTests.swift -o /tmp/test-shelf && /tmp/test-shelf\`.
+Use the Maccy scheme in Xcode to run SharedStateTests/ShelfWindowTests on macOS. These tests use a private pasteboard and an in-memory store.
 
 Upstream Maccy documentation and copyright follow.
 
