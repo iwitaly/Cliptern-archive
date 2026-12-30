@@ -1,17 +1,17 @@
 import AppKit
 import Carbon.HIToolbox
 
-/// Shelf actions have fixed semantics, independent of the compact menu's preferences.
+/// Explicit menu actions are literal. Shortcuts and double-clicks use the shelf preference.
 enum ShelfAction: Equatable {
   case paste
   case pastePlain
   case copy
 
-  init(flags: NSEvent.ModifierFlags) {
+  init(flags: NSEvent.ModifierFlags, pastePlainByDefault: Bool) {
     if flags.contains(.option) {
       self = .copy
     } else {
-      self = flags.contains(.shift) ? .pastePlain : .paste
+      self = flags.contains(.shift) != pastePlainByDefault ? .pastePlain : .paste
     }
   }
 
@@ -26,6 +26,32 @@ enum ShelfAction: Equatable {
     if let text = rtf()?.string, !text.isEmpty { return text }
     if let text = html()?.string, !text.isEmpty { return text }
     return nil
+  }
+}
+
+enum ShelfSeparator: String {
+  case newLine = "\n"
+  case space = " "
+  case comma = ", "
+
+  func append(_ part: NSAttributedString, to text: NSMutableAttributedString) {
+    guard text.length > 0 else {
+      text.append(part)
+      return
+    }
+    // Editors often include a line break with a copied paragraph. Replace
+    // only that boundary for inline separators, preserving styles and CRLF.
+    func lineBreakLength(_ character: Character?) -> Int {
+      guard let character, character.isNewline else { return 0 }
+      return character.utf16.count
+    }
+    let left = lineBreakLength(text.string.last)
+    let right = lineBreakLength(part.string.first)
+    let boundary = NSRange(location: text.length - left, length: left + right)
+    text.append(part)
+    if self != .newLine || boundary.length == 0 {
+      text.replaceCharacters(in: boundary, with: NSAttributedString(string: rawValue))
+    }
   }
 }
 
@@ -50,6 +76,7 @@ enum ShelfCommand: Equatable {
   case dismiss
   case preview
   case search
+  case edit, rename, newText, newBoard, stack
 
   // Physical key codes keep shortcuts stable on Latin and Cyrillic layouts.
   // The key codes for 5 and 6 are not in numeric order.
@@ -62,7 +89,8 @@ enum ShelfCommand: Equatable {
     keyCode: Int,
     modifiers: NSEvent.ModifierFlags,
     searchEmpty: Bool,
-    previewVisible: Bool
+    previewVisible: Bool,
+    pastePlainByDefault: Bool
   ) -> ShelfCommand? {
     let flags = modifiers.intersection(.deviceIndependentFlagsMask)
       .subtracting([.capsLock, .numericPad, .function])
@@ -73,15 +101,21 @@ enum ShelfCommand: Equatable {
     case (kVK_RightArrow, .shift), (kVK_DownArrow, .shift): return .extend(.next)
     case (kVK_UpArrow, .command): return .navigate(.first)
     case (kVK_DownArrow, .command): return .navigate(.last)
-    case (kVK_Return, _), (kVK_ANSI_KeypadEnter, _): return .accept(ShelfAction(flags: flags))
+    case (kVK_Return, _), (kVK_ANSI_KeypadEnter, _):
+      return .accept(ShelfAction(flags: flags, pastePlainByDefault: pastePlainByDefault))
     case (kVK_Escape, _): return .dismiss
     case (kVK_Space, []) where searchEmpty || previewVisible: return .preview
     case (kVK_ANSI_F, .command): return .search
+    case (kVK_ANSI_E, .command): return .edit
+    case (kVK_ANSI_R, .command): return .rename
+    case (kVK_ANSI_N, .command): return .newText
+    case (kVK_ANSI_N, [.command, .shift]): return .newBoard
+    case (kVK_ANSI_C, [.command, .shift]): return .stack
     case (kVK_ANSI_C, .command): return .accept(.copy)
     default:
       guard flags == .command || flags == [.command, .shift],
             let index = digits.firstIndex(of: keyCode) else { return nil }
-      return .accept(ShelfAction(flags: flags), index: index)
+      return .accept(ShelfAction(flags: flags, pastePlainByDefault: pastePlainByDefault), index: index)
     }
   }
 }

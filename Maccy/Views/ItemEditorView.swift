@@ -5,7 +5,13 @@ struct ItemEditorView: View {
   @Environment(AppState.self) private var appState
   @Environment(\.dismiss) private var dismiss
 
-  let item: HistoryItemDecorator
+  let item: HistoryItemDecorator?
+  private let shelf: Bool
+  private let rename: Bool
+  private let initialTitle: String
+  private let initialPin: String?
+  private let titleDisabled: Bool
+  @State private var saveError: String?
 
   @State private var editableTitle: String
   @State private var editableContent: LargeTextView.EditorState
@@ -26,25 +32,31 @@ struct ItemEditorView: View {
 
   @FocusState private var focusedField: Field?
 
-  init(for item: HistoryItemDecorator) {
+  init(for item: HistoryItemDecorator?, shelf: Bool = false, rename: Bool = false) {
     self.item = item
-    self._editableTitle = State(initialValue: item.item.title)
-    self._editableContent = State(initialValue: LargeTextView.EditorState(text: item.previewText.string))
-    self._selectedPin = State(initialValue: item.item.pin)
+    self.shelf = shelf
+    self.rename = rename
+    initialTitle = item?.item.title ?? ""
+    initialPin = item?.item.pin
+    titleDisabled = !shelf && item?.hasImage == true
+    self._editableTitle = State(initialValue: initialTitle)
+    self._editableContent = State(initialValue: LargeTextView.EditorState(text: item?.previewText.string ?? ""))
+    self._selectedPin = State(initialValue: initialPin)
 
-    self._isContentTooLarge = State(initialValue: item.previewText.isTruncated)
+    self._isContentTooLarge = State(initialValue: item?.previewText.isTruncated ?? false)
 
     // Content can only be edited safely as plain text.
-    self._isTextContent = State(
-      initialValue: item.hasPlainText && !item.hasImage && !item.hasFileURLs
-    )
-    self._isRichText = State(
-      initialValue: item.hasRichText && !item.hasImage && !item.hasFileURLs
-    )
+    let allowText = !rename && item?.hasFileURLs != true && item?.item.imageData == nil
+    self._isTextContent = State(initialValue: allowText && (item?.hasPlainText ?? true))
+    self._isRichText = State(initialValue: allowText && (item?.item.rtfData != nil || item?.item.htmlData != nil))
   }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 16) {
+      if shelf {
+        Text(item == nil ? "New Text Item" : rename ? "Rename Item" : "Edit Item")
+          .font(.headline)
+      }
       VStack(alignment: .leading, spacing: 10) {
         HStack(alignment: .firstTextBaseline) {
           Text("Alias", tableName: "PinsSettings")
@@ -52,12 +64,12 @@ struct ItemEditorView: View {
 
           TextField("", text: $editableTitle)
             .accessibilityLabel(Text("Alias", tableName: "PinsSettings"))
-            .disabled(item.hasImage)
+            .disabled(titleDisabled)
             .focused($focusedField, equals: .title)
             .onSubmit(saveChanges)
         }
 
-        if item.isPinned {
+        if !rename && initialPin != nil {
           HStack(alignment: .firstTextBaseline) {
             Text("Key", tableName: "PinsSettings")
               .frame(width: 80, alignment: .leading)
@@ -75,32 +87,7 @@ struct ItemEditorView: View {
         }
       }
 
-      VStack(alignment: .leading, spacing: 8) {
-        HStack(spacing: 8) {
-          Text("Content", tableName: "PinsSettings")
-            .font(.headline)
-
-          if hasWarning {
-            Label {
-              if isContentTooLarge {
-                Text(NSLocalizedString(
-                  "ParagraphsTooLongToEdit",
-                  tableName: "PinsSettings",
-                  value: "Text contains paragraphs that are too long to edit.",
-                  comment: ""
-                ))
-              } else {
-                Text("RichTextEditWarning", tableName: "PinsSettings")
-              }
-            } icon: {
-              Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(.orange)
-            }
-          }
-        }
-
-        contentEditor
-      }
+      if !rename { contentSection }
 
       HStack {
         Spacer()
@@ -115,14 +102,52 @@ struct ItemEditorView: View {
       }
     }
     .padding(16)
-    .frame(minWidth: 540, minHeight: 360)
+    .frame(minWidth: rename ? 410 : 540, minHeight: rename ? 0 : 360)
     .accessibilityElement(children: .contain)
     .accessibilityLabel(Text("EditItem", tableName: "PreviewItemView"))
     .onAppear {
       availablePins = appState.history.availablePins
-      focusedField = item.hasImage ? .pin : .title
+      if shelf && !rename && !isContentTooLarge {
+        DispatchQueue.main.async { editableContent.focus() }
+      } else {
+        focusedField = titleDisabled ? .pin : .title
+      }
     }
     .onExitCommand { dismiss() }
+    .alert("Could not save the item", isPresented: Binding(
+      get: { saveError != nil }, set: { if !$0 { saveError = nil } }
+    )) {
+      Button("OK", role: .cancel) {}
+    } message: { Text(verbatim: saveError ?? "") }
+  }
+
+  private var contentSection: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      HStack(spacing: 8) {
+        Text("Content", tableName: "PinsSettings")
+          .font(.headline)
+
+        if hasWarning {
+          Label {
+            if isContentTooLarge {
+              Text(NSLocalizedString(
+                "ParagraphsTooLongToEdit",
+                tableName: "PinsSettings",
+                value: "Text contains paragraphs that are too long to edit.",
+                comment: ""
+              ))
+            } else {
+              Text("RichTextEditWarning", tableName: "PinsSettings")
+            }
+          } icon: {
+            Image(systemName: "exclamationmark.triangle.fill")
+              .foregroundStyle(.orange)
+          }
+        }
+      }
+
+      contentEditor
+    }
   }
 
   private static var cancelButtonTitle: String {
@@ -178,48 +203,63 @@ struct ItemEditorView: View {
   }
 
   private var uniquePins: [String] {
-    HistoryItem.sortedPins(Set(availablePins + [item.item.pin, selectedPin].compactMap { $0 }))
+    HistoryItem.sortedPins(Set(availablePins + [initialPin, selectedPin].compactMap { $0 }))
   }
 
   private var hasChangesToApply: Bool {
-    let titleChanged = !item.hasImage && editableTitle != item.item.title
-    let pinChanged = selectedPin != nil && selectedPin != item.item.pin
+    if item == nil { return editableContent.hasChanges }
+    let titleChanged = !titleDisabled && editableTitle != initialTitle
+    let pinChanged = selectedPin != nil && selectedPin != initialPin
     let contentChanged = (isTextContent || isRichText) && editableContent.hasChanges
     return titleChanged || pinChanged || contentChanged
   }
 
-  private func applyChanges() {
-    if !item.hasImage && editableTitle != item.item.title {
-      item.item.title = editableTitle
-      item.title = editableTitle
-    }
-
-    if let selectedPin {
+  private func applyChanges(to item: HistoryItemDecorator, title: String) {
+    if let selectedPin, selectedPin != initialPin {
       appState.history.updatePin(item.item, to: selectedPin)
     }
 
-    guard isTextContent || isRichText else { return }
-    guard editableContent.hasChanges,
-          let data = editableContent.text.data(using: .utf8) else { return }
-
     let historyItem = item.item
-    let stringType = NSPasteboard.PasteboardType.string.rawValue
-    historyItem.contents.removeAll { $0.type != stringType }
-
-    if let index = historyItem.contents.firstIndex(where: {
-      $0.type == stringType
-    }) {
-      historyItem.contents[index].value = data
-    } else {
-      historyItem.contents.append(
-        HistoryItemContent(type: stringType, value: data)
-      )
+    let contentChanged = (isTextContent || isRichText) && editableContent.hasChanges &&
+      editableContent.text != item.previewText.string
+    if contentChanged {
+      let autoTitle = initialTitle == historyItem.generateTitle()
+      let previous = historyItem.contents
+      historyItem.contents = [
+        HistoryItemContent(type: NSPasteboard.PasteboardType.string.rawValue, value: Data(editableContent.text.utf8))
+      ]
+      previous.forEach(Storage.shared.context.delete)
+      if autoTitle { historyItem.title = historyItem.generateTitle() }
     }
+    if !titleDisabled && title != initialTitle {
+      historyItem.title = title.isEmpty && historyItem.imageData == nil ? historyItem.generateTitle() : title
+    }
+    item.title = historyItem.title
   }
 
   private func saveChanges() {
     guard hasChangesToApply else { return }
-    applyChanges()
-    dismiss()
+    if editableContent.hasChanges && editableContent.text.isEmpty {
+      saveError = "Enter some text first."
+      return
+    }
+    let title = editableTitle.removingScalarsUnsafeForTitleLayout()
+    do {
+      if let item {
+        // Another copy can supersede the original while its editor is open.
+        guard !shelf || appState.history.items.contains(item) else {
+          saveError = "This item changed or was removed. Copy your edits before closing."
+          return
+        }
+        applyChanges(to: item, title: title)
+        try Storage.shared.context.save()
+        if shelf { appState.revealSavedShelfItem(item) }
+      } else {
+        try appState.saveNewShelfText(editableContent.text, title: title)
+      }
+      dismiss()
+    } catch {
+      saveError = error.localizedDescription
+    }
   }
 }

@@ -12,10 +12,12 @@ struct ShelfCommandsTests {
       _ key: Int,
       _ flags: NSEvent.ModifierFlags = [],
       searchEmpty: Bool = true,
-      preview: Bool = false
+      preview: Bool = false,
+      pastePlainByDefault: Bool = false
     ) -> ShelfCommand? {
       ShelfCommand.resolve(
-        keyCode: key, modifiers: flags, searchEmpty: searchEmpty, previewVisible: preview
+        keyCode: key, modifiers: flags, searchEmpty: searchEmpty, previewVisible: preview,
+        pastePlainByDefault: pastePlainByDefault
       )
     }
 
@@ -23,8 +25,17 @@ struct ShelfCommandsTests {
       precondition(command(key) == .accept(.paste))
       precondition(command(key, [.shift, .numericPad, .capsLock]) == .accept(.pastePlain))
       precondition(command(key, [.option, .function]) == .accept(.copy))
+      precondition(command(key, pastePlainByDefault: true) == .accept(.pastePlain))
+      precondition(command(key, [.shift, .numericPad], pastePlainByDefault: true) == .accept(.paste))
+      precondition(command(key, [.option, .shift], pastePlainByDefault: true) == .accept(.copy))
     }
     precondition(command(kVK_ANSI_C, .command) == .accept(.copy))
+    precondition(command(kVK_ANSI_C, [.command, .shift]) == .stack)
+    precondition(command(kVK_ANSI_N, [.command, .shift]) == .newBoard)
+    precondition(command(kVK_ANSI_N, .command) == .newText)
+    precondition(command(kVK_ANSI_R, .command) == .rename)
+    precondition(command(kVK_ANSI_E, .command) == .edit)
+    precondition(command(kVK_ANSI_C, .command, pastePlainByDefault: true) == .accept(.copy))
     precondition(command(kVK_ANSI_V, .command) == nil)
     precondition(command(kVK_ANSI_F, .command) == .search)
     precondition(command(kVK_ANSI_F) == nil)
@@ -38,6 +49,8 @@ struct ShelfCommandsTests {
       precondition(command(key) == nil)
       precondition(command(key, [.command, .capsLock]) == .accept(.paste, index: index))
       precondition(command(key, [.command, .shift]) == .accept(.pastePlain, index: index))
+      precondition(command(key, .command, pastePlainByDefault: true) == .accept(.pastePlain, index: index))
+      precondition(command(key, [.command, .shift], pastePlainByDefault: true) == .accept(.paste, index: index))
     }
 
     precondition(command(kVK_LeftArrow, [.function, .numericPad]) == .navigate(.previous))
@@ -68,6 +81,19 @@ struct ShelfCommandsTests {
     precondition(ShelfAction.plainText(nil, rtf: styled, html: html) == "Текст\n🎯")
     precondition(ShelfAction.plainText("", rtf: nil, html: html) == "HTML")
     precondition(ShelfAction.plainText(nil, rtf: nil, html: nil) == nil)
-    print("Passed shelf shortcut, navigation, search and paste formatting tests.")
+    for separator in [ShelfSeparator.newLine, .space, .comma] {
+      let text = NSMutableAttributedString()
+      separator.append(NSAttributedString(string: "First\r\n"), to: text)
+      separator.append(styled, to: text)
+      separator.append(NSAttributedString(string: "Third"), to: text)
+      let firstBreak = separator == .newLine ? "\r\n" : separator.rawValue
+      precondition(text.string == "First" + firstBreak + styled.string + separator.rawValue + "Third")
+      let start = (text.string as NSString).range(of: "Текст").location
+      precondition(text.attribute(.underlineStyle, at: start, effectiveRange: nil) as? Int == 1)
+    }
+    let list = NSMutableAttributedString(string: "🍑")
+    ShelfSeparator.comma.append(NSAttributedString(string: "\n🍒"), to: list)
+    precondition(list.string == "🍑, 🍒")
+    print("Passed shelf shortcut, navigation, search, paste formatting and separator tests.")
   }
 }

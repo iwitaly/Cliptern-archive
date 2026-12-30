@@ -164,6 +164,7 @@ class Popup {
 
   func prepareShelf() {
     shelfSearching = false
+    AppState.shared.history.shelfFilter = .init()
     AppState.shared.history.shelfPinnedOnly = false
     let target = NSWorkspace.shared.frontmostApplication
     shelfTarget = target == NSRunningApplication.current ? nil : target
@@ -174,11 +175,16 @@ class Popup {
     Clipboard.shared.checkForChangesInPasteboard()
   }
 
-  func acceptShelfItem(_ item: HistoryItemDecorator, flags: NSEvent.ModifierFlags = []) {
-    acceptShelfItem(item, action: ShelfAction(flags: flags))
+  func acceptShelfItem(
+    _ item: HistoryItemDecorator,
+    flags: NSEvent.ModifierFlags = [],
+    useSelection: Bool = true
+  ) {
+    let action = ShelfAction(flags: flags, pastePlainByDefault: Defaults[.shelfPastePlain])
+    acceptShelfItem(item, action: action, useSelection: useSelection)
   }
 
-  private func acceptShelfItem(_ item: HistoryItemDecorator, action: ShelfAction, useSelection: Bool = true) {
+  func acceptShelfItem(_ item: HistoryItemDecorator, action: ShelfAction, useSelection: Bool = true) {
     let app = AppState.shared
     guard let panel = app.appDelegate?.panel, app.history.items.contains(item) else { return }
     let target = shelfTarget
@@ -220,7 +226,8 @@ class Popup {
       keyCode: Int(event.keyCode),
       modifiers: event.modifierFlags,
       searchEmpty: app.history.searchQuery.isEmpty,
-      previewVisible: panel.isShelfPreviewVisible
+      previewVisible: panel.isShelfPreviewVisible,
+      pastePlainByDefault: Defaults[.shelfPastePlain]
     )
     let items = app.history.items
     switch command {
@@ -246,6 +253,8 @@ class Popup {
         panel.closeShelfPreview()
       } else if !app.history.searchQuery.isEmpty {
         app.history.searchQuery = ""
+      } else if app.history.shelfFilter.isFiltered {
+        app.history.applyShelfFilter(.init(boardID: app.history.shelfFilter.boardID))
       } else if shelfSearching {
         shelfSearching = false
       } else {
@@ -253,6 +262,16 @@ class Popup {
       }
     case .preview:
       if !event.isARepeat { panel.toggleShelfPreview() }
+    case .edit, .rename:
+      if !event.isARepeat, let item = app.navigator.leadHistoryItem {
+        app.editShelfItem(item, rename: command == .rename)
+      }
+    case .newText:
+      if !event.isARepeat { app.newShelfItem() }
+    case .newBoard:
+      if !event.isARepeat { app.editBoard() }
+    case .stack:
+      if !event.isARepeat { app.startShelfQueue(app.navigator.selection.items) }
     case .search:
       panel.closeShelfPreview()
       panel.focusShelfSearch()

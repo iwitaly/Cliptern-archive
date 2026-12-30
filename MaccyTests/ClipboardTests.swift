@@ -24,6 +24,7 @@ extension SharedStateTests {
     let unknownType = NSPasteboard.PasteboardType(rawValue: "com.apple.AnnotationKit.AnnotationItem")
 
     let savedEnabledTypes = Defaults[.enabledPasteboardTypes]
+    let savedIgnorePasswords = Defaults[.ignorePasswords]
     let savedIgnoreEvents = Defaults[.ignoreEvents]
     let savedIgnoreAllAppsExceptListed = Defaults[.ignoreAllAppsExceptListed]
     let savedIgnoredApps = Defaults[.ignoredApps]
@@ -39,6 +40,7 @@ extension SharedStateTests {
 
     deinit {
       Defaults[.enabledPasteboardTypes] = savedEnabledTypes
+      Defaults[.ignorePasswords] = savedIgnorePasswords
       Defaults[.ignoreEvents] = savedIgnoreEvents
       Defaults[.ignoreOnlyNextEvent] = false
       Defaults[.ignoreAllAppsExceptListed] = savedIgnoreAllAppsExceptListed
@@ -119,6 +121,40 @@ extension SharedStateTests {
 
       #expect(!Defaults[.ignoreEvents])
       #expect(!Defaults[.ignoreOnlyNextEvent])
+    }
+
+    @Test("Ignore password manager copies only when enabled", arguments: [true, false])
+    func passwordManagerSource(enabled: Bool) throws {
+      Defaults[.ignorePasswords] = enabled
+      var count = 0
+      clipboard.onNewCopy { _ in count += 1 }
+      for source in ["com.apple.Passwords", "com.1password.1password"] {
+        pasteboard.clearContents()
+        pasteboard.setString("sample", forType: .string)
+        pasteboard.setString(source, forType: .source)
+        clipboard.checkForChangesInPasteboard()
+      }
+      #expect(count == (enabled ? 0 : 2))
+      pasteboard.clearContents()
+      pasteboard.setString("ordinary", forType: .string)
+      clipboard.checkForChangesInPasteboard()
+      #expect(count == (enabled ? 1 : 3))
+    }
+
+    @Test("Never save a mixed pasteboard containing concealed content")
+    func concealedContent() throws {
+      Defaults[.ignorePasswords] = false
+      var count = 0
+      clipboard.onNewCopy { _ in count += 1 }
+      let first = NSPasteboardItem()
+      let second = NSPasteboardItem()
+      first.setString("ordinary", forType: .string)
+      second.setString("sample", forType: .string)
+      second.setString("", forType: .concealed)
+      pasteboard.clearContents()
+      try #require(pasteboard.writeObjects([first, second]))
+      clipboard.checkForChangesInPasteboard()
+      #expect(count == 0)
     }
 
     @Test("Ignore application")

@@ -180,7 +180,8 @@ private final class ShelfCell: NSHostingView<ShelfCellView> {
   override func mouseDown(with event: NSEvent) {
     let navigator = AppState.shared.navigator
     if event.clickCount == 2 {
-      AppState.shared.popup.acceptShelfItem(rootView.item, flags: event.modifierFlags)
+      // The first Shift-click may have extended a range. Activate only the double-clicked card.
+      AppState.shared.popup.acceptShelfItem(rootView.item, flags: event.modifierFlags, useSelection: false)
     } else if event.modifierFlags.contains(.shift) {
       navigator.extendShelfSelection(to: rootView.item)
     } else if event.modifierFlags.contains(.command) {
@@ -202,10 +203,28 @@ private struct ShelfCellView: View {
     ShelfCard(item: item, selected: item.isSelected, index: index)
       .id(item.id)
       .contextMenu {
-        Button("Paste") { app.popup.acceptShelfItem(item) }
-        Button("Paste as Plain Text") { app.popup.acceptShelfItem(item, flags: .shift) }
-        Button("Copy") { app.popup.acceptShelfItem(item, flags: .option) }
+        Button("Paste") { app.popup.acceptShelfItem(item, action: .paste) }
+        Button("Paste as Plain Text") { app.popup.acceptShelfItem(item, action: .pastePlain) }
+        Button("Copy") { app.popup.acceptShelfItem(item, action: .copy) }
         Divider()
+        Button("Create Stack") { app.startShelfQueue(app.clipsForAction(item)) }
+        Menu("Pinboard") {
+          ForEach(app.history.shelfBoards) { board in
+            let clips = app.clipsForAction(item)
+            Button {
+              app.history.toggleBoard(board.id, clips: clips)
+            } label: {
+              Label(board.name, systemImage: clips.allSatisfy { board.members.contains($0.boardKey) }
+                    ? "checkmark" : "circle.fill")
+            }
+          }
+          Button("New Pinboard…") { app.editBoard(adding: app.clipsForAction(item)) }
+        }
+        Divider()
+        if item.item.imageData == nil && !item.hasFileURLs {
+          Button("Edit…") { app.editShelfItem(item) }
+        }
+        Button("Rename…") { app.editShelfItem(item, rename: true) }
         Button("Preview") {
           app.navigator.select(item: item)
           if let panel = app.appDelegate?.panel, !panel.isShelfPreviewVisible { panel.toggleShelfPreview() }

@@ -17,15 +17,35 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
 
   var shelfPinnedOnly = false
 
-  var items: ConcatenatedCollection<HistoryItemDecorator> {
-    if shelfPinnedOnly { return ConcatenatedCollection(pinnedItems, []) }
-    return switch Defaults[.pinTo] {
-    case .top:
-      ConcatenatedCollection(pinnedItems, unpinnedItems)
-    case .bottom:
-      ConcatenatedCollection(unpinnedItems, pinnedItems)
-    }
+  var shelfFilter = ShelfFilter()
+  var shelfBoards = Defaults[.shelfBoards] {
+    didSet { Defaults[.shelfBoards] = shelfBoards }
   }
+
+  var shelfSources: [ClipSource] {
+    Set(ConcatenatedCollection(allPinnedItems, allUnpinnedItems).map { ShelfFilter.bundle($0) })
+      .map { ClipSource($0) }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+  }
+
+  var items: ConcatenatedCollection<HistoryItemDecorator> {
+    let cards: ConcatenatedCollection<HistoryItemDecorator>
+    if shelfPinnedOnly || shelfFilter.boardID != nil {
+      cards = ConcatenatedCollection(pinnedItems, [])
+    } else if Defaults[.pinTo] == .top {
+      cards = ConcatenatedCollection(pinnedItems, unpinnedItems)
+    } else {
+      cards = ConcatenatedCollection(unpinnedItems, pinnedItems)
+    }
+    guard shelfFilter.isFiltered || shelfFilter.boardID != nil else { return cards }
+    let board = currentBoard
+    let days = shelfFilter.days
+    let cutoff = days > 0 ? Date.now.addingTimeInterval(-Double(days) * 86_400) : nil
+    return ConcatenatedCollection(cards.filter { card in
+      if let board, !board.members.contains(card.boardKey) { return false }
+      return shelfFilter.matches(card, since: cutoff)
+    }, [])
+  }
+
   var pinnedItems: [HistoryItemDecorator] {
     searchQuery.isEmpty ? allPinnedItems : filteredPinnedItems
   }
@@ -90,6 +110,9 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
   @ObservationIgnored
   private var sessionLog: [Int: HistoryItem] = [:]
 
+  @ObservationIgnored
+  private var expirationTimer: Timer?
+
 #if DEBUG
   static let isRunningUnitTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
 #endif
@@ -108,6 +131,12 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
     Task {
       for await _ in Defaults.updates(.sortBy, initial: false) {
         try? await load()
+      }
+    }
+
+    Task {
+      for await _ in Defaults.updates(.historyRetentionDays, initial: false) {
+        expireHistory()
       }
     }
 
@@ -134,6 +163,7 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
 
   @MainActor
   func load() async throws {
+    ShelfQueue.shared.cancel()
     let descriptor = FetchDescriptor<HistoryItem>()
     let results = try Storage.shared.context.fetch(descriptor)
     let decorators = sorter.sort(results).map { HistoryItemDecorator($0) }
@@ -142,12 +172,83 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
     filteredPinnedItems = allPinnedItems
     filteredUnpinnedItems = allUnpinnedItems
 
+    // Expire before applying the count limit, even when sorted by usage.
+    expireHistory()
     limitHistorySize(to: Defaults[.size])
 
     updateShortcuts()
     // Ensure that panel size is proper *after* loading all items.
     Task {
       AppState.shared.popup.needsResize = true
+    }
+  }
+
+  // An unknown preference must never turn on deletion.
+  private var retentionInterval: TimeInterval? {
+    let days = Defaults[.historyRetentionDays]
+    guard [7, 30, 90].contains(days) else { return nil }
+    return TimeInterval(days) * 86_400
+  }
+
+  // One wake-up per due date. A recopy, deletion or pin can leave an early
+  // timer behind. Rechecking the current dates makes that wake-up harmless.
+  private func scheduleExpiration(at date: Date) {
+    #if DEBUG
+    guard !Self.isRunningUnitTests else { return }
+    #endif
+    if let timer = expirationTimer, timer.fireDate <= date { return }
+    expirationTimer?.invalidate()
+    let timer = Timer(fire: date, interval: 0, repeats: false) { [weak self] _ in
+      MainActor.assumeIsolated { self?.expireHistory() }
+    }
+    RunLoop.main.add(timer, forMode: .common)
+    expirationTimer = timer
+  }
+
+  @MainActor
+  func expireHistory(now: Date = .now) {
+    expirationTimer?.invalidate()
+    expirationTimer = nil
+    guard let interval = retentionInterval else { return }
+    let app = AppState.shared
+    if app.suppressPopupAutoClose {
+      // An editor or drag session may still be using the model objects.
+      scheduleExpiration(at: now.addingTimeInterval(30))
+      return
+    }
+
+    let cutoff = now.addingTimeInterval(-interval)
+    let expired = allUnpinnedItems.filter { $0.isUnpinned && $0.item.lastCopiedAt <= cutoff }
+    if !expired.isEmpty {
+      if expired.contains(where: { ShelfQueue.shared.contains($0.id) }) { ShelfQueue.shared.cancel() }
+      let ids = Set(expired.map(\.id))
+      let models = Set(expired.map { ObjectIdentifier($0.item) })
+      let context = Storage.shared.context
+      do {
+        // Preserve unrelated pending edits before starting the delete transaction.
+        if context.hasChanges { try context.save() }
+        expired.forEach(cleanup)
+        try context.transaction {
+          for clip in expired { deleteFromStorage(clip.item) }
+        }
+      } catch {
+        logger.error("Could not expire clipboard history: \(error.localizedDescription)")
+        scheduleExpiration(at: now.addingTimeInterval(300))
+        return
+      }
+
+      allUnpinnedItems.removeAll { ids.contains($0.id) }
+      filteredUnpinnedItems.removeAll { ids.contains($0.id) }
+      sessionLog.removeValues { models.contains(ObjectIdentifier($0)) }
+      if pasteStack?.items.contains(where: { ids.contains($0.id) }) == true { interruptPasteStack() }
+      if app.navigator.selection.items.contains(where: { ids.contains($0.id) }) {
+        app.navigator.select(item: items.first)
+      }
+      updateUnpinnedShortcuts()
+      app.popup.needsResize = true
+    }
+    if let oldest = allUnpinnedItems.lazy.filter(\.isUnpinned).map(\.item.lastCopiedAt).min() {
+      scheduleExpiration(at: oldest.addingTimeInterval(interval))
     }
   }
 
@@ -246,6 +347,7 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
 
   @MainActor
   func clear() {
+    ShelfQueue.shared.cancel()
     withLogging("Clearing history") {
       allUnpinnedItems.forEach(cleanup)
       allUnpinnedItems.removeAll()
@@ -275,6 +377,8 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
 
   @MainActor
   func clearAll() {
+    ShelfQueue.shared.cancel()
+    shelfBoards.removeAll()
     withLogging("Clearing all history") {
       allPinnedItems.forEach(cleanup)
       allUnpinnedItems.forEach(cleanup)
@@ -313,6 +417,8 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
   func delete(_ item: HistoryItemDecorator?) {
     guard let item else { return }
 
+    if ShelfQueue.shared.contains(item.id) { ShelfQueue.shared.cancel() }
+    forgetBoardItem(item)
     cleanup(item)
     withLogging("Removing history item") {
       deleteFromStorage(item.item)
@@ -481,6 +587,7 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
     guard let item else { return }
 
     let wasPinned = item.isPinned
+    if wasPinned { forgetBoardItem(item) }
     pinManager.toggle(item)
     guard item.isPinned != wasPinned else { return }
 
@@ -562,6 +669,9 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
     let sortedItems = sorter.sort(allUnpinnedItems.map(\.item) + [item.item])
     guard let index = sortedItems.firstIndex(of: item.item) else { return }
     allUnpinnedItems.insert(item, at: index)
+    if let interval = retentionInterval {
+      scheduleExpiration(at: item.item.lastCopiedAt.addingTimeInterval(interval))
+    }
   }
 
   private func updateShortcuts() {

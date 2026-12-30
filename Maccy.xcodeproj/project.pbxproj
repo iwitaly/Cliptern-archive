@@ -89,6 +89,8 @@
 		DA243D122C2F64830012A27F /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA243D112C2F64820012A27F /* ContentView.swift */; };
 		CED43D122C2F64830012A27F /* ShelfScroller.swift in Sources */ = {isa = PBXBuildFile; fileRef = CED43D112C2F64820012A27F /* ShelfScroller.swift */; };
 		AED43D122C2F64830012A27F /* ShelfCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = AED43D112C2F64820012A27F /* ShelfCard.swift */; };
+		AC0C11122C2F64830012A27F /* ShelfLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0C11112C2F64820012A27F /* ShelfLibrary.swift */; };
+		AC0C10122C2F64830012A27F /* ShelfEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0C10112C2F64820012A27F /* ShelfEditor.swift */; };
 		DA243D142C2F66DD0012A27F /* Storage.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA243D132C2F66DD0012A27F /* Storage.swift */; };
 		DA360DB31E3DF137005C6F6B /* HistoryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA360DB21E3DF137005C6F6B /* HistoryTests.swift */; };
 		DA384E86232746D800603999 /* SearchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA384E85232746D800603999 /* SearchTests.swift */; };
@@ -146,6 +148,8 @@
 		DAA365E72C4C57E600A394F8 /* KeyEquivalent+Keys.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAA365E62C4C57E600A394F8 /* KeyEquivalent+Keys.swift */; };
 		DAA54BFA2C3C951900B7FDD8 /* FloatingPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAA54BF92C3C951900B7FDD8 /* FloatingPanel.swift */; };
 		BED43D122C2F64830012A27F /* ShelfCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = BED43D112C2F64820012A27F /* ShelfCommands.swift */; };
+		BC0C13122C2F64830012A27F /* PasswordFilter.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC0C13112C2F64820012A27F /* PasswordFilter.swift */; };
+		BC0C12122C2F64830012A27F /* ShelfQueue.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC0C12112C2F64820012A27F /* ShelfQueue.swift */; };
 		DAA5ACB22C1B3F8800B58513 /* GeneralSettingsPane.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAA5ACB12C1B3F8800B58513 /* GeneralSettingsPane.swift */; };
 		DAA5ACB52C1B803000B58513 /* GeneralSettings.strings in Resources */ = {isa = PBXBuildFile; fileRef = DAA5ACB32C1B803000B58513 /* GeneralSettings.strings */; };
 		DAAEB196219694AE00A7883C /* About.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAAEB195219694AE00A7883C /* About.swift */; };
@@ -329,6 +333,8 @@
 		DA243D112C2F64820012A27F /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		CED43D112C2F64820012A27F /* ShelfScroller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShelfScroller.swift; sourceTree = "<group>"; };
 		AED43D112C2F64820012A27F /* ShelfCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShelfCard.swift; sourceTree = "<group>"; };
+		AC0C11112C2F64820012A27F /* ShelfLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShelfLibrary.swift; sourceTree = "<group>"; };
+		AC0C10112C2F64820012A27F /* ShelfEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShelfEditor.swift; sourceTree = "<group>"; };
 		DA243D132C2F66DD0012A27F /* Storage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Storage.swift; sourceTree = "<group>"; };
 		DA2595D82CBC44BD00A0A7F2 /* lt */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = lt; path = lt.lproj/AdvancedSettings.strings; sourceTree = "<group>"; };
 		DA2595D92CBC44BD00A0A7F2 /* lt */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = lt; path = lt.lproj/AppearanceSettings.strings; sourceTree = "<group>"; };
@@ -548,6 +554,8 @@
 		DAA365E62C4C57E600A394F8 /* KeyEquivalent+Keys.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "KeyEquivalent+Keys.swift"; sourceTree = "<group>"; };
 		DAA54BF92C3C951900B7FDD8 /* FloatingPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FloatingPanel.swift; sourceTree = "<group>"; };
 		BED43D112C2F64820012A27F /* ShelfCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShelfCommands.swift; sourceTree = "<group>"; };
+		BC0C13112C2F64820012A27F /* PasswordFilter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PasswordFilter.swift; sourceTree = "<group>"; };
+		BC0C12112C2F64820012A27F /* ShelfQueue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShelfQueue.swift; sourceTree = "<group>"; };
 		DAA5ACB12C1B3F8800B58513 /* GeneralSettingsPane.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeneralSettingsPane.swift; sourceTree = "<group>"; };
 		DAA5ACB42C1B803000B58513 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/GeneralSettings.strings; sourceTree = "<group>"; };
 		DAA5ACB72C1BA34800B58513 /* ar */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ar; path = ar.lproj/GeneralSettings.strings; sourceTree = "<group>"; };
@@ -747,6 +755,8 @@
 				DA243D112C2F64820012A27F /* ContentView.swift */,
 				CED43D112C2F64820012A27F /* ShelfScroller.swift */,
 				AED43D112C2F64820012A27F /* ShelfCard.swift */,
+				AC0C11112C2F64820012A27F /* ShelfLibrary.swift */,
+				AC0C10112C2F64820012A27F /* ShelfEditor.swift */,
 				DAA072DC2C41C61F006DDFD2 /* FooterItemView.swift */,
 				DAA072E02C41C6E8006DDFD2 /* FooterView.swift */,
 				DA1969192C3F369800258481 /* HeaderView.swift */,
@@ -907,6 +917,8 @@
 				2F8A0DBD303A1F9D004BA51F /* ConcatenatedCollection.swift */,
 				DAA54BF92C3C951900B7FDD8 /* FloatingPanel.swift */,
 				BED43D112C2F64820012A27F /* ShelfCommands.swift */,
+				BC0C13112C2F64820012A27F /* PasswordFilter.swift */,
+				BC0C12112C2F64820012A27F /* ShelfQueue.swift */,
 				DA689FC92C1D18890009B887 /* HighlightMatch.swift */,
 				DA1969202C3F6C6800258481 /* HistoryItemAction.swift */,
 				2F578C3C2EFFE8400088B759 /* ItemsProtocol.swift */,
@@ -1182,6 +1194,8 @@
 				DA243D122C2F64830012A27F /* ContentView.swift in Sources */,
 				CED43D122C2F64830012A27F /* ShelfScroller.swift in Sources */,
 				AED43D122C2F64830012A27F /* ShelfCard.swift in Sources */,
+				AC0C11122C2F64830012A27F /* ShelfLibrary.swift in Sources */,
+				AC0C10122C2F64830012A27F /* ShelfEditor.swift in Sources */,
 				DAD665662898A1C000975096 /* KeyChord.swift in Sources */,
 				DA689FC42C1CF0F00009B887 /* AppearanceSettingsPane.swift in Sources */,
 				2F1091D72F2B6E8400F5C454 /* AsyncView.swift in Sources */,
@@ -1239,6 +1253,8 @@
 				DA49EE7928B594DC002752E0 /* NSRunningApplication+WindowFrame.swift in Sources */,
 				DAA54BFA2C3C951900B7FDD8 /* FloatingPanel.swift in Sources */,
 				BED43D122C2F64830012A27F /* ShelfCommands.swift in Sources */,
+				BC0C13122C2F64830012A27F /* PasswordFilter.swift in Sources */,
+				BC0C12122C2F64830012A27F /* ShelfQueue.swift in Sources */,
 				DA3BCB922C3EEC3C00B01BC1 /* History.swift in Sources */,
 				DA689FCA2C1D18890009B887 /* HighlightMatch.swift in Sources */,
 				DA6491B029ABCF2400837D93 /* NSScreen+ForPopup.swift in Sources */,
@@ -1874,7 +1890,7 @@
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
 				CODE_SIGN_STYLE = Manual;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 66;
+				CURRENT_PROJECT_VERSION = 67;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -1890,7 +1906,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 2.9.2;
+				MARKETING_VERSION = 3.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = io.iwitaly.MaccyExtended;
 				PRODUCT_NAME = "Maccy Extended";
 				PRODUCT_MODULE_NAME = Maccy;
@@ -1911,7 +1927,7 @@
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
 				CODE_SIGN_STYLE = Manual;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 66;
+				CURRENT_PROJECT_VERSION = 67;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -1927,7 +1943,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 2.9.2;
+				MARKETING_VERSION = 3.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = io.iwitaly.MaccyExtended;
 				PRODUCT_NAME = "Maccy Extended";
 				PRODUCT_MODULE_NAME = Maccy;

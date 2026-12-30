@@ -184,15 +184,13 @@ class Clipboard {
 
   private static func joinedText(_ items: [HistoryItem], removeFormatting: Bool) -> NSPasteboardItem? {
     let joined = NSMutableAttributedString()
+    let separator = ShelfSeparator(rawValue: Defaults[.shelfSeparator]) ?? .newLine
     var hasFormatting = false
     for item in items {
       let rich = removeFormatting ? nil : item.rtf
       guard let plain = ShelfAction.plainText(item.text, rtf: rich ?? item.rtf, html: item.html) else { return nil }
       let part = rich ?? NSAttributedString(string: plain)
-      if joined.length > 0, joined.string.last?.isNewline != true, part.string.first?.isNewline != true {
-        joined.append(NSAttributedString(string: "\n"))
-      }
-      joined.append(part)
+      separator.append(part, to: joined)
       hasFormatting = hasFormatting || rich != nil
     }
     let result = NSPasteboardItem()
@@ -313,11 +311,19 @@ class Clipboard {
     // Reading types on NSPasteboard gives all the available
     // types - even the ones that are not present on the NSPasteboardItem.
     // See https://github.com/p0deje/Maccy/issues/241.
-    if shouldIgnore(Set(pasteboard.types ?? [])) {
+    // Check metadata for every object before reading even the first string.
+    let objects = pasteboard.pasteboardItems ?? []
+    if shouldIgnore(Set(pasteboard.types ?? [])) || objects.contains(where: { excludesSensitiveType($0.types) }) {
       return
     }
 
     let foregroundBundle = source ?? sourceApp?.bundleIdentifier
+    if Defaults[.ignorePasswords] {
+      if let foregroundBundle, PasswordFilter.isManager(foregroundBundle) { return }
+      for object in objects {
+        if let source = object.string(forType: .source), PasswordFilter.isManager(source) { return }
+      }
+    }
     let declaredSource = pasteboard.string(forType: .source).flatMap { bundle in
       !bundle.isEmpty && bundle.contains(".") && bundle.count <= 255 &&
         NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) != nil ? bundle : nil
@@ -332,7 +338,7 @@ class Clipboard {
     // - https://github.com/p0deje/Maccy/issues/78
     // - https://github.com/p0deje/Maccy/issues/472
     var contents = [HistoryItemContent]()
-    pasteboard.pasteboardItems?.forEach({ item in
+    objects.forEach({ item in
       var types = Set(item.types)
       if types.contains(.string) && isEmptyString(item) && !richText(item) {
         return
@@ -379,6 +385,11 @@ class Clipboard {
     historyItem.title = historyItem.generateTitle()
 
     onNewCopyHooks.forEach({ $0(historyItem) })
+  }
+
+  private func excludesSensitiveType(_ types: [NSPasteboard.PasteboardType]) -> Bool {
+    !ignoredTypes.isDisjoint(with: types) ||
+      (Defaults[.ignorePasswords] && types.contains { PasswordFilter.isManager($0.rawValue) })
   }
 
   private func shouldIgnore(_ types: Set<NSPasteboard.PasteboardType>) -> Bool {

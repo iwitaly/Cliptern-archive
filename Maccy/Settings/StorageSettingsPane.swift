@@ -58,6 +58,20 @@ struct StorageSettingsPane: View {
 
   @Default(.size) private var size
   @Default(.sortBy) private var sortBy
+  @Default(.historyRetentionDays) private var retentionDays
+  @State private var proposedDays = 0
+  @State private var confirmExpiration = false
+
+  private var retentionChoice: Binding<Int> {
+    Binding(get: { retentionDays }, set: { days in
+      if days > 0 && (![7, 30, 90].contains(retentionDays) || days < retentionDays) {
+        proposedDays = days
+        confirmExpiration = true
+      } else {
+        retentionDays = days
+      }
+    })
+  }
 
   @State private var viewModel = ViewModel()
   @State private var storageSize = Storage.shared.size
@@ -109,6 +123,27 @@ struct StorageSettingsPane: View {
               storageSize = Storage.shared.size
             }
         }
+      }
+
+      Settings.Section(label: { Text("Keep history") }) {
+        Picker("Keep history", selection: retentionChoice) {
+          Text("7 days").tag(7)
+          Text("30 days").tag(30)
+          Text("90 days").tag(90)
+          Text("No time limit").tag(0)
+        }
+        .labelsHidden()
+        .frame(width: 160, alignment: .leading)
+        .alert("Shorten clipboard history?", isPresented: $confirmExpiration) {
+          Button("Cancel", role: .cancel) {}
+          Button("Apply", role: .destructive) { retentionDays = proposedDays }
+        } message: {
+          Text("This permanently deletes unpinned clips last copied \(proposedDays) or more days ago. You can’t undo this.")
+        }
+        Text("The size limit still applies. Pinned clips are kept until you remove them.")
+          .controlSize(.small)
+          .foregroundStyle(.secondary)
+          .fixedSize(horizontal: false, vertical: true)
       }
 
       Settings.Section(label: { Text("SortBy", tableName: "StorageSettings") }) {

@@ -10,6 +10,8 @@ struct GeneralSettingsPane: View {
   )
 
   @Default(.shelfMode) private var shelfMode
+  @Default(.shelfPastePlain) private var shelfPastePlain
+  @Default(.shelfSeparator) private var shelfSeparator
   @Default(.searchMode) private var searchMode
 
   @State private var copyModifier = HistoryItemAction.copy.modifierFlags.description
@@ -37,7 +39,7 @@ struct GeneralSettingsPane: View {
             AppState.shared.popup.initEventsMonitor()
           }
         })
-          .help(Text("OpenTooltip", tableName: "GeneralSettings"))
+          .help(shelfMode ? Text("Open or close the shelf (default ⇧⌘V)") : Text("OpenTooltip", tableName: "GeneralSettings"))
           .accessibilityLabel(Text("Open", tableName: "GeneralSettings"))
       }
 
@@ -76,11 +78,21 @@ struct GeneralSettingsPane: View {
       }
 
       Settings.Section(
-        bottomDivider: true,
-        label: { Text("Behavior", tableName: "GeneralSettings") }
+        bottomDivider: !shelfMode,
+        label: { shelfMode ? Text("Paste format") : Text("Behavior", tableName: "GeneralSettings") }
       ) {
         if shelfMode {
-          Text("Return pastes the selected clip. Shift-Return pastes plain text. ⌘C copies the clip without pasting.")
+          Picker("Paste format", selection: $shelfPastePlain) {
+            Text("Original").tag(false)
+            Text("Plain text").tag(true)
+          }
+          .labelsHidden()
+          .pickerStyle(.segmented)
+          .frame(width: 250)
+
+          Text("Return or double-click uses this format. Hold Shift to switch formats. ⌘C copies the original.")
+            .font(.callout)
+            .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
         } else {
           Defaults.Toggle(key: .pasteByDefault) {
@@ -102,6 +114,20 @@ struct GeneralSettingsPane: View {
           .fixedSize(horizontal: false, vertical: true)
           .foregroundStyle(.gray)
           .controlSize(.small)
+        }
+      }
+
+      Settings.Section(title: shelfMode ? "Join text clips" : "", bottomDivider: shelfMode) {
+        if shelfMode {
+          Picker("Join text clips", selection: $shelfSeparator) {
+            Text("New line").tag(ShelfSeparator.newLine.rawValue)
+            Text("Space").tag(ShelfSeparator.space.rawValue)
+            Text("Comma").tag(ShelfSeparator.comma.rawValue)
+          }
+          .labelsHidden()
+          .pickerStyle(.segmented)
+          .frame(width: 250)
+          .help("Separate selected text clips with a new line, a space, or a comma and a space.")
         }
       }
 

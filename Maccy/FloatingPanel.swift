@@ -8,7 +8,7 @@ class FloatingPanel<Content: View>: NSPanel, NSWindowDelegate {
   var statusBarButton: NSStatusBarButton?
   let onClose: () -> Void
   private var inspector: NSPanel?
-  private var pendingClose: DispatchWorkItem?
+  private var pendingClose: UUID?
   var isShelfPreviewVisible: Bool { inspector?.isVisible == true }
 
   override var isMovable: Bool {
@@ -49,6 +49,7 @@ class FloatingPanel<Content: View>: NSPanel, NSWindowDelegate {
     isMovableByWindowBackground = true
     hidesOnDeactivate = false
     backgroundColor = .clear
+    isOpaque = false
     titlebarSeparatorStyle = .none
 
     // Hide all traffic light buttons
@@ -89,10 +90,13 @@ class FloatingPanel<Content: View>: NSPanel, NSWindowDelegate {
   }
 
   func open(height: CGFloat, at popupPosition: PopupPosition = Defaults[.popupPosition]) {
-    pendingClose?.cancel()
+    let reversingExit = pendingClose != nil
     pendingClose = nil
     ignoresMouseEvents = false
-    contentView?.layer?.removeAnimation(forKey: "shelfSlide")
+    hasShadow = !Defaults[.shelfMode]
+    if !reversingExit || !Defaults[.shelfMode] {
+      contentView?.layer?.removeAnimation(forKey: "shelfSlide")
+    }
     isMovableByWindowBackground = !Defaults[.shelfMode]
     if Defaults[.shelfMode] {
       let app = AppState.shared
@@ -206,20 +210,48 @@ class FloatingPanel<Content: View>: NSPanel, NSWindowDelegate {
     self.inspector = nil
   }
 
+  // Reversing a partially completed transition should continue from the
+  // pixels on screen. The model layer stays at rest for fast reopening.
   private func animateShelf(entering: Bool) {
     guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
-          let layer = contentView?.layer else { return }
-    let displacement = (layer.superlayer?.isGeometryFlipped == true ? 1 : -1) * frame.height
+          let layer = contentView?.layer else {
+      contentView?.layer?.removeAnimation(forKey: "shelfSlide")
+      if !entering { dismissForPaste() }
+      return
+    }
+    let duration: TimeInterval = entering ? 0.245 : 0.23
+    let direction: CGFloat = layer.superlayer?.isGeometryFlipped == true ? 1 : -1
+    let current = layer.animation(forKey: "shelfSlide") == nil ? nil : layer.presentation()
     let slide = CABasicAnimation(keyPath: "transform.translation.y")
-    slide.fromValue = entering ? displacement : 0
-    slide.toValue = entering ? 0 : displacement
-    slide.duration = entering ? 0.235 : 0.14
+    slide.fromValue = current?.transform.m42 ?? (entering ? direction * frame.height : 0)
+    slide.toValue = entering ? 0 : direction * frame.height * 0.78
+    slide.duration = duration
     slide.timingFunction = entering
       ? CAMediaTimingFunction(controlPoints: 0.18, 0.84, 0.22, 1)
-      : CAMediaTimingFunction(controlPoints: 0.48, 0, 0.88, 0.5)
-    slide.isRemovedOnCompletion = entering
-    slide.fillMode = .forwards
-    layer.add(slide, forKey: "shelfSlide")
+      : CAMediaTimingFunction(controlPoints: 0.32, 0.02, 0.55, 1)
+    let fade = CABasicAnimation(keyPath: "opacity")
+    fade.fromValue = current?.opacity ?? (entering ? 0.35 : 1)
+    fade.toValue = entering ? 1 : 0
+    fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+    fade.duration = entering ? duration * 0.65 : duration
+    let transition = CAAnimationGroup()
+    transition.animations = [slide, fade]
+    transition.duration = duration
+    transition.isRemovedOnCompletion = entering
+    transition.fillMode = .forwards
+    CATransaction.begin()
+    if !entering {
+      let token = UUID()
+      pendingClose = token
+      CATransaction.setCompletionBlock { [weak self] in
+        Task { @MainActor in
+          guard let self, self.pendingClose == token, !self.isPresented else { return }
+          self.dismissForPaste()
+        }
+      }
+    }
+    layer.add(transition, forKey: "shelfSlide")
+    CATransaction.commit()
   }
 
   func verticallyResize(to newHeight: CGFloat) {
@@ -342,17 +374,13 @@ class FloatingPanel<Content: View>: NSPanel, NSWindowDelegate {
 
   override func close() {
     guard isPresented else { return }
-    if Defaults[.shelfMode], isKeyWindow, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+    // An outside click has already resigned key status, but the panel is
+    // still visible. Make it click-through for the entire closing animation.
+    if Defaults[.shelfMode], isVisible {
       isPresented = false
       closeShelfPreview()
       ignoresMouseEvents = true
       animateShelf(entering: false)
-      let finish = DispatchWorkItem { [weak self] in
-        guard let self, !self.isPresented else { return }
-        self.dismissForPaste()
-      }
-      pendingClose = finish
-      DispatchQueue.main.asyncAfter(deadline: .now() + 0.14, execute: finish)
     } else {
       dismissForPaste()
     }
@@ -361,11 +389,12 @@ class FloatingPanel<Content: View>: NSPanel, NSWindowDelegate {
   // Never delay delivery of the paste shortcut for an exit animation.
   func dismissForPaste() {
     isPresented = false
-    pendingClose?.cancel()
     pendingClose = nil
     closeShelfPreview()
     super.close()
+    contentView?.layer?.removeAnimation(forKey: "shelfSlide")
     let appState = AppState.shared
+    appState.history.shelfFilter = .init()
     appState.history.shelfPinnedOnly = false
     appState.popup.shelfSearching = false
     appState.preview.state = .closed

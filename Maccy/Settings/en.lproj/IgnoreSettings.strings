@@ -7,3 +7,6 @@
 "IgnoredPasteboardTypesReset" = "Reset";
 "RegexpTab" = "Regular expressions";
 "IgnoredRegexpsDescription" = "It's possible to ignore certain copies from remembering based on defined regular expressions.";
+
+"IgnorePasswords" = "Ignore passwords";
+"IgnorePasswordsHelp" = "Skip copies from known password managers, including 1Password and Apple Passwords. Items marked confidential are always skipped. Unmarked passwords copied as ordinary text can still be saved.";

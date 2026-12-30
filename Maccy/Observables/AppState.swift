@@ -18,6 +18,8 @@ class AppState: Sendable {
   var preview: SlideoutController
 
   var isEditingItem: Bool = false
+  var boardRequest: BoardRequest?
+  var shelfEditorRequest: ShelfEditor.Request?
   var suppressPopupAutoClose: Bool {
     return navigator.isDragAndDropInProgress || isEditingItem
   }

@@ -1,203 +1,75 @@
-# Maccy Extended
+# Maccy Extended v3.0.0
 
-A local MIT-licensed fork of [Maccy](https://github.com/p0deje/Maccy), with an original horizontal clipboard shelf.
+A local clipboard manager for macOS 14 and later, built on [Maccy](https://github.com/p0deje/Maccy). Browse your history on a shelf across the bottom of the active display. Each card shows a preview and the source app when available.
 
-- **⌘ ⇧ V** opens the shelf across the bottom of the active display. Drag the top edge to adjust its height.
-- Use **← / →**, the trackpad, or the mouse wheel to browse. **⌘↑ / ⌘↓** move to the first or last clip. Click to select.
-- Hold **Shift** and use the arrows to grow or shrink a selection. **Shift-click** selects a range and **⌘-click** toggles individual cards. The numbers show the paste order, starting with the first card you chose. **Return** pastes the group, **Shift-Return** removes text formatting, and **⌘C** copies the group. Text clips are separated by line breaks. Support for multiple images or files depends on the destination app.
-- **Return** or a double-click pastes the original. **Shift-Return** pastes plain text. **⌘C** or **Option-Return** copies without pasting. **⌘1…9** selects and pastes directly. Hold Shift for plain text.
-- **Space** toggles the large preview. The arrow keys still work while it is open. Start typing or use **⌘F** to search. Escape backs out of the preview, query, search field and shelf in that order.
-- Each card includes its source when available. Thumbnails are generated locally for image data and accessible image or PDF files. Inaccessible files show a file icon. Links show the domain and URL without contacting the site.
-- Right-click a clip to pin it or choose another action. The Pinned tab shows only pins. The top-right menu opens Settings or switches to the classic list.
-- The shelf uses fixed paste shortcuts. The automatic paste and formatting preferences in the classic list apply only to that mode. If macOS does not permit posting the paste shortcut, the selected clip remains on the clipboard for manual **⌘V**. On macOS 27.3 and later, **Enable auto-paste…** opens System Settings. In Privacy & Security → System & App Protection Override, add this build of Maccy Extended and select only the destination apps you trust. Use **⌘V** if targeted event posting is unavailable.
-- Bundle ID `io.iwitaly.MaccyExtended`; separate preferences and history database. The upstream updater is removed to prevent accidental replacement of this fork.
-- If Paste, Raycast or the original Maccy already owns ⌘ ⇧ V, disable or change that shortcut there. No need to delete the original application.
-- Clipboard history is local, not synced or uploaded by this fork. Standard Maccy ignore rules remain in place; configure ignored apps in Settings.
+## Get started
 
-## Local build
+1. Open `~/Downloads/MaccyExtended/Maccy Extended.app` once. It stays in the menu bar. Enable **Launch at login** in **Settings → General** to start it automatically.
+2. Copy a few items. Put the cursor where you want to paste and press **⌘⇧V**. If another app uses this shortcut, change it there or set a different shortcut in **Settings → General**.
+3. Select a card and press **Return**. By default, **Shift-Return** pastes plain text.
 
-Open `Maccy.xcodeproj` in Xcode and run the Maccy scheme on My Mac, or run `./build-local.sh`. The script creates `artifacts/Maccy Extended.app`. A local ad-hoc signature is used for personal use; it is not a notarized distribution release. The application must be approved separately for auto-paste after installing or rebuilding.
+If the clip is copied but the destination stays empty, press **⌘V** to paste manually. To enable automatic paste, open the shelf from the destination app and choose **Enable auto-paste…**. On macOS 27.3 or later, check **System Settings → Privacy & Security → System & App Protection Override** and allow Maccy Extended to control only the destination apps you trust. On earlier versions, check **Privacy & Security → Accessibility**.
 
-## Tests
+## Shelf shortcuts
 
-Run the isolated shortcut tests with \`swiftc Maccy/ShelfCommands.swift Tests/ShelfCommandsTests.swift -o /tmp/test-shelf && /tmp/test-shelf\`.
-Use the Maccy scheme in Xcode to run SharedStateTests/ShelfWindowTests on macOS. These tests use a private pasteboard and an in-memory store.
+| Shortcut | Action |
+| --- | --- |
+| **⌘⇧V** | Open or close the shelf |
+| **← / →** or **↑ / ↓** | Move to the previous or next clip |
+| **⌘↑ / ⌘↓** | Jump to the first or last clip |
+| **Shift + arrow** or **Shift-click** | Extend or shrink a range |
+| **⌘-click** | Select individual cards or remove them from a group |
+| **Space** | Toggle a large preview |
+| **⌘F** or start typing | Search history |
+| **Return** | Paste the selection in the default format |
+| **Shift-Return** | Paste the selection in the other format |
+| **Double-click** | Paste one card. Hold **Shift** to switch formats |
+| **⌘1…9** | Paste a numbered card directly. Hold **Shift** to switch formats |
+| **⌘C** or **⌥Return** | Copy the selection with its original formatting |
+| **⌘⇧C** | Start a temporary Paste Queue with at least two selected clips |
+| **⌘V** in the destination app | Paste the next clip in the queue |
+| **⌘N** | Create a text clip |
+| **⌘E** | Edit the selected text clip |
+| **⌘R** | Rename the selected clip |
+| **⌘⇧N** | Create a pinboard |
+| **Esc** | Dismiss the preview, clear the search or close the shelf |
 
-Upstream Maccy documentation and copyright follow.
+Use the trackpad or mouse wheel to scroll. Drag the top edge to resize the shelf. Filter clips by type, source app or time period. Create named, color-coded pinboards to organize clips you reuse. Right-click a card for its available actions.
 
----
+## Pasting multiple clips
 
-> [!WARNING]
-> **Beware of fake websites impersonating Maccy.** Malicious sites (such as `maccyapp.net` and `maccyapp.com`) distribute malware disguised as Maccy. [**maccy.app**](https://maccy.app) is the **only** official website.
+The numbers on selected cards show their paste order, starting with the first card you chose.
 
-<img width="128px" src="https://maccy.app/img/maccy/Logo.png" alt="Logo" />
+- **Paste together.** Press **Return** to paste the group in one step. In **Settings → General → Join text clips**, choose a new line (default), a space or a comma followed by a space. Support for multiple images, files and mixed selections depends on the receiving app.
+- **Paste one at a time.** Select at least two clips and press **⌘⇧C**. Move between fields and press **⌘V** once in each. The queue stops when you copy something else or after five minutes of inactivity.
 
-# [Maccy](https://maccy.app)
+Paste Queue needs **System Settings → Privacy & Security → Input Monitoring** to detect **⌘V** in other apps. You can still paste the whole group with **Return** without enabling Input Monitoring.
 
-English | [简体中文](./README.zh-CN.md)
+In **Settings → General → Paste format**, choose **Original** (default) or **Plain text**. Holding **Shift** reverses that choice for one paste. The explicit **Paste** and **Paste as Plain Text** menu actions always use the original and plain formats respectively. The compact list has its own paste settings.
 
-[![Downloads](https://img.shields.io/github/downloads/p0deje/Maccy/total.svg)](https://github.com/p0deje/Maccy/releases/latest)
-[![Build Status](https://img.shields.io/bitrise/716921b669780314/master?token=3pMiCb5dpFzlO-7jTYtO3Q)](https://app.bitrise.io/app/716921b669780314)
+## History and privacy
 
-Maccy is a lightweight clipboard manager for macOS. It keeps the history of what you copy
-and lets you quickly navigate, search, and use previous clipboard contents.
+- Under **Settings → Storage**, the defaults are **999 unpinned clips** and **No time limit**. You can also set clips to expire **7**, **30** or **90 days** after you last copied them. Shortening the retention period can permanently delete older clips. Pinned clips are exempt from both limits.
+- **Settings → Ignore → Ignore passwords** is on by default. It skips copies identified as coming from supported password managers, including Apple Passwords and 1Password. It cannot recognize a password copied as ordinary text from another app. Clips marked as concealed are always excluded, even when this option is off.
+- History and preferences are stored locally and separately from the original Maccy.
 
-Maccy works on macOS Sonoma 14 or higher.
+## Build or update locally
 
-Looking for a Linux version? Try [Laccy](https://github.com/mlkonrad/laccy), a clipboard manager for GNOME, Sway, Hyprland and Niri.
-
-<!-- vim-markdown-toc GFM -->
-
-* [Features](#features)
-* [Install](#install)
-* [Usage](#usage)
-* [Advanced](#advanced)
-  * [Ignore Copied Items](#ignore-copied-items)
-  * [Ignore Custom Copy Types](#ignore-custom-copy-types)
-  * [Speed up Clipboard Check Interval](#speed-up-clipboard-check-interval)
-* [FAQ](#faq)
-  * [Why doesn't it paste when I select an item in history?](#why-doesnt-it-paste-when-i-select-an-item-in-history)
-  * [When assigning a hotkey to open Maccy, it says that this hotkey is already used in some system setting.](#when-assigning-a-hotkey-to-open-maccy-it-says-that-this-hotkey-is-already-used-in-some-system-setting)
-  * [How to restore hidden footer?](#how-to-restore-hidden-footer)
-  * [How to ignore copies from Universal Clipboard?](#how-to-ignore-copies-from-universal-clipboard)
-  * [My keyboard shortcut stopped working in password fields. How do I fix this?](#my-keyboard-shortcut-stopped-working-in-password-fields-how-do-i-fix-this)
-* [Translations](#translations)
-* [Motivation](#motivation)
-* [License](#license)
-
-<!-- vim-markdown-toc -->
-
-## Features
-
-* Lightweight and fast
-* Keyboard-first
-* Secure and private
-* Native UI
-* Open source and free
-
-## Install
-
-Download the latest version from the [releases](https://github.com/p0deje/Maccy/releases/latest) page, or use [Homebrew](https://brew.sh/):
+With Xcode installed, run this from the repository root.
 
 ```sh
-brew install maccy
+./build-local.sh
 ```
 
-## Usage
+The script updates `~/Downloads/MaccyExtended/Maccy Extended.app` in place, launches it and checks that exactly one instance is running from that path. Use this same app for subsequent launches. macOS may ask you to grant paste access again after a rebuild.
 
-1. <kbd>SHIFT (⇧)</kbd> + <kbd>COMMAND (⌘)</kbd> + <kbd>C</kbd> to popup Maccy or click on its icon in the menu bar.
-2. Type what you want to find.
-3. To select the history item you wish to copy, press <kbd>ENTER</kbd>, or click the item, or use <kbd>COMMAND (⌘)</kbd> + `n` shortcut.
-4. To choose the history item and paste, press <kbd>OPTION (⌥)</kbd> + <kbd>ENTER</kbd>, or <kbd>OPTION (⌥)</kbd> + <kbd>CLICK</kbd> the item, or use <kbd>OPTION (⌥)</kbd> + `n` shortcut.
-5. To choose the history item and paste without formatting, press <kbd>OPTION (⌥)</kbd> + <kbd>SHIFT (⇧)</kbd> + <kbd>ENTER</kbd>, or <kbd>OPTION (⌥)</kbd> + <kbd>SHIFT (⇧)</kbd> + <kbd>CLICK</kbd> the item, or use <kbd>OPTION (⌥)</kbd> + <kbd>SHIFT (⇧)</kbd> + `n` shortcut.
-6. To delete the history item, press <kbd>OPTION (⌥)</kbd> + <kbd>DELETE (⌫)</kbd>.
-7. To see the full text of the history item, wait a couple of seconds for tooltip.
-8. To pin the history item so that it remains on top of the list, press <kbd>OPTION (⌥)</kbd> + <kbd>P</kbd>. The item will be moved to the top with a random but permanent keyboard shortcut. To unpin it, press <kbd>OPTION (⌥)</kbd> + <kbd>P</kbd> again.
-9. To clear all unpinned items, select _Clear_ in the menu, or press <kbd>OPTION (⌥)</kbd> + <kbd>COMMAND (⌘)</kbd> + <kbd>DELETE (⌫)</kbd>. To clear all items including pinned, select _Clear_ in the menu with  <kbd>OPTION (⌥)</kbd> pressed, or press <kbd>SHIFT (⇧)</kbd> + <kbd>OPTION (⌥)</kbd> + <kbd>COMMAND (⌘)</kbd> + <kbd>DELETE (⌫)</kbd>.
-10. To disable Maccy and ignore new copies, click on the menu icon with <kbd>OPTION (⌥)</kbd> pressed.
-11. To ignore only the next copy, click on the menu icon with <kbd>OPTION (⌥)</kbd> + <kbd>SHIFT (⇧)</kbd> pressed.
-12. To customize the behavior, check "Preferences…" window, or press <kbd>COMMAND (⌘)</kbd> + <kbd>,</kbd>.
-
-## Advanced
-
-### Ignore Copied Items
-
-You can tell Maccy to ignore all copied items:
+Run the isolated shortcut and formatting tests without starting the app.
 
 ```sh
-defaults write org.p0deje.Maccy ignoreEvents true # default is false
+swiftc Maccy/ShelfCommands.swift Tests/ShelfCommandsTests.swift -o /tmp/test-shelf
+/tmp/test-shelf
 ```
-
-This is useful if you have some workflow for copying sensitive data. You can set `ignoreEvents` to true, copy the data and set `ignoreEvents` back to false.
-
-You can also click the menu icon with <kbd>OPTION (⌥)</kbd> pressed. To ignore only the next copy, click with <kbd>OPTION (⌥)</kbd> + <kbd>SHIFT (⇧)</kbd> pressed.
-
-### Ignore Custom Copy Types
-
-By default Maccy will ignore certain copy types that are considered to be confidential
-or temporary. The default list always include the following types:
-
-* `org.nspasteboard.TransientType`
-* `org.nspasteboard.ConcealedType`
-* `org.nspasteboard.AutoGeneratedType`
-
-Also, default configuration includes the following types but they can be removed
-or overwritten:
-
-* `com.agilebits.onepassword`
-* `com.typeit4me.clipping`
-* `de.petermaurer.TransientPasteboardType`
-* `Pasteboard generator type`
-* `net.antelle.keeweb`
-
-You can add additional custom types using settings.
-To find what custom types are used by an application, you can use
-free application [Pasteboard-Viewer](https://github.com/sindresorhus/Pasteboard-Viewer).
-Simply download the application, open it, copy something from the application you
-want to ignore and look for any custom types in the left sidebar. [Here is an example
-of using this approach to ignore Adobe InDesign](https://github.com/p0deje/Maccy/issues/125).
-
-### Speed up Clipboard Check Interval
-
-By default, Maccy checks clipboard every 500 ms, which should be enough for most users. If you want
-to speed it up, you can change it with `defaults`:
-
-```sh
-defaults write org.p0deje.Maccy clipboardCheckInterval 0.1 # 100 ms
-```
-
-## FAQ
-
-### Why doesn't it paste when I select an item in history?
-
-1. Make sure you have "Paste automatically" enabled in Preferences.
-2. Make sure "Maccy" is added to System Settings -> Privacy & Security -> Accessibility.
-
-### When assigning a hotkey to open Maccy, it says that this hotkey is already used in some system setting.
-
-1. Open System settings -> Keyboard -> Keyboard Shortcuts.
-2. Find where that hotkey is used. For example, "Convert text to simplified Chinese" is under Services -> Text.
-3. Disable that hotkey or remove assigned combination ([screenshot](https://github.com/p0deje/Maccy/assets/576152/446719e6-c3e5-4eb0-95fb-5a811066487f)).
-4. Restart Maccy.
-5. Assign hotkey in Maccy settings.
-
-### How to restore hidden footer?
-
-1. Open Maccy window.
-2. Press <kbd>COMMAND (⌘)</kbd> + <kbd>,</kbd> to open preferences.
-3. Enable footer in Appearance section.
-
-If for some reason it doesn't work, run the following command in Terminal.app:
-
-```sh
-defaults write org.p0deje.Maccy showFooter 1
-```
-
-### How to ignore copies from [Universal Clipboard](https://support.apple.com/en-us/102430)?
-
-1. Open Preferences -> Ignore -> Pasteboard Types.
-2. Add `com.apple.is-remote-clipboard`.
-
-### My keyboard shortcut stopped working in password fields. How do I fix this?
-
-If your shortcut produces a character (like `Option+C` → "ç"), macOS security may block it in password fields. Use [Karabiner-Elements](https://karabiner-elements.pqrs.org/) to remap your shortcut to a different combination like `Cmd+Shift+C`. [See detailed solution](docs/keyboard-shortcut-password-fields.md).
-
-## Translations
-
-The translations are hosted in [Weblate](https://hosted.weblate.org/engage/maccy/).
-You can use it to suggest changes in translations and localize the application to a new language.
-
-[![Translation status](https://hosted.weblate.org/widget/maccy/multi-auto.svg)](https://hosted.weblate.org/engage/maccy/)
-
-## Motivation
-
-There are dozens of similar applications out there, so why build another?
-Over the past years since I moved from Linux to macOS, I struggled to find
-a clipboard manager that is as free and simple as [Parcellite](http://parcellite.sourceforge.net),
-but I couldn't. So I've decided to build one.
-
-Also, I wanted to learn Swift and get acquainted with macOS application development.
 
 ## License
 
-[MIT](./LICENSE)
+[MIT](./LICENSE). Based on [Maccy](https://github.com/p0deje/Maccy).

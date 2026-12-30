@@ -32,6 +32,11 @@ nonisolated extension Defaults.Keys {
   )
   static let highlightMatch = Key<HighlightMatch>("highlightMatch", default: .bold, suite: preferencesSuite)
   static let ignoreAllAppsExceptListed = Key<Bool>("ignoreAllAppsExceptListed", default: false, suite: preferencesSuite)
+  static let ignorePasswords = Key<Bool>("ignorePasswords", default: true, suite: preferencesSuite)
+  static let historyRetentionDays = Key<Int>("historyRetentionDays", default: 0, suite: preferencesSuite)
+  static let shelfPastePlain = Key<Bool>("shelfPastePlain", default: false, suite: preferencesSuite)
+  static let shelfSeparator = Key<String>("shelfSeparator", default: "\n", suite: preferencesSuite)
+  static let shelfBoards = Key<[ShelfBoard]>("shelfBoards", default: [], suite: preferencesSuite)
   static let ignoreEvents = Key<Bool>("ignoreEvents", default: false, suite: preferencesSuite)
   static let ignoreOnlyNextEvent = Key<Bool>("ignoreOnlyNextEvent", default: false, suite: preferencesSuite)
   static let ignoreRegexp = Key<[String]>("ignoreRegexp", default: [], suite: preferencesSuite)
@@ -40,10 +45,8 @@ nonisolated extension Defaults.Keys {
     "ignoredPasteboardTypes",
     default: Set([
       "Pasteboard generator type",
-      "com.agilebits.onepassword",
       "com.typeit4me.clipping",
-      "de.petermaurer.TransientPasteboardType",
-      "net.antelle.keeweb"
+      "de.petermaurer.TransientPasteboardType"
     ]),
     suite: preferencesSuite
   )
@@ -56,7 +59,7 @@ nonisolated extension Defaults.Keys {
   static let pinOrder = Key<PinOrder>("pinOrder", default: PinOrder(), suite: preferencesSuite)
   static let pinTo = Key<PinsPosition>("pinTo", default: .top, suite: preferencesSuite)
   static let shelfMode = Key<Bool>("shelfMode", default: true, suite: preferencesSuite)
-  static let shelfCardWidth = Key<Double>("shelfCardWidth", default: 232, suite: preferencesSuite)
+  static let shelfCardWidth = Key<Double>("shelfCardWidth", default: 240, suite: preferencesSuite)
   static let shelfHeight = Key<Double>("shelfHeight", default: 330, suite: preferencesSuite)
   static let popupPosition = Key<PopupPosition>("popupPosition", default: .cursor, suite: preferencesSuite)
   static let popupScreen = Key<Int>("popupScreen", default: 0, suite: preferencesSuite)
@@ -71,7 +74,7 @@ nonisolated extension Defaults.Keys {
   static let searchVisibility = Key<SearchVisibility>("searchVisibility", default: .always, suite: preferencesSuite)
   static let showSpecialSymbols = Key<Bool>("showSpecialSymbols", default: true, suite: preferencesSuite)
   static let showTitle = Key<Bool>("showTitle", default: true, suite: preferencesSuite)
-  static let size = Key<Int>("historySize", default: 200, suite: preferencesSuite)
+  static let size = Key<Int>("historySize", default: 999, suite: preferencesSuite)
   static let sortBy = Key<Sorter.By>("sortBy", default: .lastCopiedAt, suite: preferencesSuite)
   static let suppressClearAlert = Key<Bool>("suppressClearAlert", default: false, suite: preferencesSuite)
   static let windowSize = Key<NSSize>("windowSize", default: NSSize(width: 450, height: 800), suite: preferencesSuite)

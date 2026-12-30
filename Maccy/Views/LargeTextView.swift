@@ -133,6 +133,11 @@ struct LargeTextView: NSViewRepresentable {
 
     var text: String { textView?.string ?? storedText }
 
+    func focus() {
+      guard let textView else { return }
+      textView.window?.makeFirstResponder(textView)
+    }
+
     init(text: String) {
       self.storedText = text
       super.init()

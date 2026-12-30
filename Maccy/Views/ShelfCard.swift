@@ -55,6 +55,7 @@ private struct ShelfPreview: View {
   @State private var artwork: ShelfThumbnail?
   @State private var finished = false
   @State private var styledText: AttributedString?
+  @State private var alias: String?
   @Environment(\.colorScheme) private var scheme
 
   var body: some View {
@@ -68,6 +69,18 @@ private struct ShelfPreview: View {
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .background(scheme == .dark ? Color(white: 0.15) : Color(white: 0.998))
+    .onChange(of: item.title, initial: true) { _, title in
+      // Never call generateTitle on image data here. It queues recognition.
+      if title.isEmpty {
+        alias = nil
+      } else if summary.kind == .image || item.item.universalClipboard && !summary.files.isEmpty {
+        alias = title.shortened(to: 120)
+      } else if title == item.previewText.string {
+        alias = nil
+      } else {
+        alias = title == item.item.generateTitle() ? nil : title.shortened(to: 120)
+      }
+    }
     .task(id: item.id) {
       artwork = nil
       styledText = nil
@@ -175,7 +188,7 @@ private struct ShelfPreview: View {
           .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(.primary.opacity(0.08)) }
         Text(verbatim: summary.text).font(.system(size: expanded ? 21 : 14, weight: .medium, design: .monospaced))
       }.padding(expanded ? 24 : 10)
-    } else if let styledText {
+    } else if summary.kind == .richText, let styledText {
       if expanded {
         ScrollView {
           Text(styledText).lineSpacing(3).frame(maxWidth: .infinity, alignment: .leading).padding(20)
@@ -261,7 +274,13 @@ private struct ShelfPreview: View {
   private func footer(_ summary: ShelfSummary) -> some View {
     HStack(spacing: 5) {
       Image(systemName: summary.kind.symbol)
-      if let file = summary.files.first {
+      if let alias {
+        Text(verbatim: alias)
+          .fontWeight(.medium)
+        if let dimensions = artwork?.dimensions {
+          Text(verbatim: dimensions).monospacedDigit().layoutPriority(1)
+        }
+      } else if let file = summary.files.first {
         Text(verbatim: summary.files.count == 1 ? file.lastPathComponent.removingScalarsUnsafeForTitleLayout()
               : "\(summary.files.count) files")
       } else if let dimensions = artwork?.dimensions {
@@ -398,7 +417,7 @@ private struct ShelfSummary {
     }
   }
 
-  private static func color(_ value: String) -> Color? {
+  fileprivate static func color(_ value: String) -> Color? {
     var hex = String(value.dropFirst())
     if [3, 4].contains(hex.count) { hex = hex.map { "\($0)\($0)" }.joined() }
     guard [6, 8].contains(hex.count), let bits = UInt32(hex, radix: 16) else { return nil }
@@ -500,5 +519,21 @@ private actor ShelfRenderer {
     context.drawPDFPage(page)
     guard let cgImage = context.makeImage() else { return nil }
     return ShelfThumbnail(image: cgImage, dimensions: nil)
+  }
+}
+
+extension HistoryItemDecorator {
+  // Filter on types and the existing short preview without reading image bytes.
+  var shelfContentKind: ShelfFilter.Kind {
+    if item.contents.contains(where: { $0.type == NSPasteboard.PasteboardType.fileURL.rawValue }) { return .files }
+    if item.contents.contains(where: { data in StorageType.images.types.contains { $0.rawValue == data.type } }) {
+      return .images
+    }
+    let value = previewText.string.prefix(1400).trimmingCharacters(in: .whitespacesAndNewlines)
+    if value.hasPrefix("#"), ShelfSummary.color(value) != nil { return .colors }
+    if value.lowercased().hasPrefix("http"), !value.contains(where: \.isWhitespace),
+       let url = URL(string: value), let scheme = url.scheme?.lowercased(),
+       ["http", "https"].contains(scheme), url.host != nil { return .links }
+    return .text
   }
 }

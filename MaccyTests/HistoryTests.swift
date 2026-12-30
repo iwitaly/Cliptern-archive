@@ -398,6 +398,57 @@ extension SharedStateTests {
       #expect(history.items.filter(\.isPinned).count == 1)
     }
 
+    @Test("Retention uses the last copy date, preserves pins and removes expired contents",
+          arguments: [7, 30, 90])
+    func retention(days: Int) throws {
+      let previous = Defaults[.historyRetentionDays]
+      Defaults[.historyRetentionDays] = days
+      let now = Date(timeIntervalSince1970: 1_800_000_000)
+      let cutoff = now.addingTimeInterval(-TimeInterval(days) * 86_400)
+      let expired = history.add(historyItem("expired"))
+      expired.item.lastCopiedAt = cutoff
+      let kept = history.add(historyItem("recent"))
+      kept.item.firstCopiedAt = cutoff.addingTimeInterval(-86_400)
+      kept.item.lastCopiedAt = cutoff.addingTimeInterval(1)
+      let pin = history.add(historyItem("pinned"))
+      pin.item.lastCopiedAt = cutoff.addingTimeInterval(-1)
+      history.togglePin(pin)
+      let app = AppState.shared
+      defer {
+        Defaults[.historyRetentionDays] = previous
+        app.navigator.select(item: nil)
+        app.isEditingItem = false
+      }
+
+      app.navigator.select(item: expired)
+      app.isEditingItem = true
+      history.expireHistory(now: now)
+      #expect(history.items.count == 3)
+      app.isEditingItem = false
+      history.expireHistory(now: now)
+      #expect(history.unpinnedItems == [kept])
+      #expect(history.pinnedItems == [pin])
+      #expect(!app.navigator.selection.items.contains(expired))
+      try assertStorageCounts(items: 2, contents: 2)
+
+      history.togglePin(pin)
+      history.expireHistory(now: now)
+      #expect(history.unpinnedItems == [kept])
+      try assertStorageCounts(items: 1, contents: 1)
+    }
+
+    @Test("Unlimited and invalid retention values never delete history", arguments: [0, -1, 1, 365])
+    func unlimitedRetention(days: Int) throws {
+      let previous = Defaults[.historyRetentionDays]
+      defer { Defaults[.historyRetentionDays] = previous }
+      Defaults[.historyRetentionDays] = days
+      let old = history.add(historyItem("old"))
+      old.item.lastCopiedAt = Date(timeIntervalSince1970: 0)
+      history.expireHistory()
+      #expect(history.unpinnedItems == [old])
+      try assertStorageCounts(items: 1, contents: 1)
+    }
+
     @Test("Removing")
     func removing() throws {
       let foo = history.add(historyItem("foo"))

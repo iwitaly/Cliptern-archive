@@ -109,6 +109,7 @@ struct CompactHistoryView: View {
 
 private struct ShelfView: View {
   @State private var app = AppState.shared
+  @Default(.shelfPastePlain) private var pastePlain
   @Default(.shelfCardWidth) private var cardWidth
   @State private var canPaste = Accessibility.allowed
   @State private var initialDragHeight: CGFloat?
@@ -128,7 +129,7 @@ private struct ShelfView: View {
         VStack(spacing: 7) {
           Image(systemName: app.history.searchQuery.isEmpty ? "clipboard" : "magnifyingglass")
             .font(.system(size: 26, weight: .light)).foregroundStyle(.secondary)
-          Text(!app.history.searchQuery.isEmpty ? "No matching clips" :
+          Text(!app.history.searchQuery.isEmpty || app.history.shelfFilter.isFiltered ? "No matching clips" :
                app.history.shelfPinnedOnly ? "Right-click a clip and choose Pin" : "Copy something to get started")
             .font(.system(size: 15, weight: .medium))
         }
@@ -138,6 +139,11 @@ private struct ShelfView: View {
           .frame(maxWidth: .infinity, maxHeight: .infinity)
       }
     }
+    .modifier(ShelfEditor())
+    .sheet(item: $app.boardRequest, onDismiss: {
+      app.isEditingItem = false
+      if panel?.isPresented == true { panel?.makeKey() }
+    }) { request in BoardEditor(request) }
     .background {
       VisualEffectView(material: .hudWindow)
         .overlay(.primary.opacity(0.03))
@@ -207,6 +213,7 @@ private struct ShelfView: View {
         }
         tab("Clipboard", icon: "clock.arrow.circlepath", pinned: false)
         tab("Pinned", icon: "pin.fill", pinned: true)
+        ShelfLibraryControls()
       }
       .fixedSize(horizontal: true, vertical: false)
     }
@@ -214,8 +221,9 @@ private struct ShelfView: View {
   }
 
   private func tab(_ title: LocalizedStringKey, icon: String, pinned: Bool) -> some View {
-    let active = app.history.shelfPinnedOnly == pinned
+    let active = app.history.shelfPinnedOnly == pinned && app.history.shelfFilter.boardID == nil
     return Button {
+      app.history.shelfFilter.boardID = nil
       app.history.shelfPinnedOnly = pinned
       app.navigator.select(item: app.history.items.first)
     } label: {
@@ -275,12 +283,17 @@ private struct ShelfView: View {
 
   private var options: some View {
     Menu {
-      Button("Paste     ↩") {
-        if let item = app.navigator.leadHistoryItem { app.popup.acceptShelfItem(item) }
+      Button(pastePlain ? "Paste     ⇧↩" : "Paste     ↩") {
+        if let item = app.navigator.leadHistoryItem { app.popup.acceptShelfItem(item, action: .paste) }
       }.disabled(selected == nil)
-      Button("Paste as Plain Text     ⇧↩") {
-        if let item = app.navigator.leadHistoryItem { app.popup.acceptShelfItem(item, flags: .shift) }
+      Button(pastePlain ? "Paste as Plain Text     ↩" : "Paste as Plain Text     ⇧↩") {
+        if let item = app.navigator.leadHistoryItem { app.popup.acceptShelfItem(item, action: .pastePlain) }
       }.disabled(selected == nil)
+      Divider()
+      Button("Create Stack     ⇧⌘C") { app.startShelfQueue(app.navigator.selection.items) }
+        .disabled(selected == nil)
+      Button("New Text Item…     ⌘N") { app.newShelfItem() }
+      Button("New Pinboard…     ⇧⌘N") { app.editBoard() }
       Divider()
       Button("Settings…") {
         panel?.dismissForPaste()
