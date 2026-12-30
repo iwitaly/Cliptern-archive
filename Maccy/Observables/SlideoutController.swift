@@ -222,6 +222,7 @@ class SlideoutController {
 
   func startAutoOpen() {
     cancelAutoOpen()
+    guard !Defaults[.shelfMode] else { return }
 
     guard Defaults[.openPreviewAutomatically] else { return }
     guard autoOpenEnabled else { return }

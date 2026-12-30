@@ -26,7 +26,7 @@ class Notifier {
 
       let content = UNMutableNotificationContent()
       if isAlertEnabled {
-        content.body = body
+        content.body = "Clipboard history updated."
       }
 
       let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)

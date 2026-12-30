@@ -1,3 +1,24 @@
+# Maccy Extended
+
+A local MIT-licensed fork of [Maccy](https://github.com/p0deje/Maccy), with an original horizontal clipboard shelf.
+
+- **⌘ ⇧ V** opens the shelf on the screen under the pointer; Esc closes it.
+- Search instantly, navigate the cards with the arrow keys, press Return or click to paste.
+- Text, links, images and files use the original Maccy history engine. Right-click a clip to pin or delete it.
+- The menu at the top right opens Settings or switches back to the classic list. Appearance settings let you adjust card width and shelf height.
+- Default: automatic paste. To enable it, approve the system event-posting permission for Maccy Extended only (macOS 27.3: Privacy & Security → System & App Protection Override). You can use ⌘ V manually if permission is not granted.
+- Bundle ID `io.iwitaly.MaccyExtended`; separate preferences and history database. The upstream updater is removed to prevent accidental replacement of this fork.
+- If Paste, Raycast or the original Maccy already owns ⌘ ⇧ V, disable or change that shortcut there. No need to delete the original application.
+- Clipboard history is local, not synced or uploaded by this fork. Standard Maccy ignore rules remain in place; configure ignored apps in Settings.
+
+## Local build
+
+Open `Maccy.xcodeproj` in Xcode and run the Maccy scheme on My Mac, or run `./build-local.sh`. The script creates `artifacts/Maccy Extended.app`. A local ad-hoc signature is used for personal use; it is not a notarized distribution release. The application must be approved separately for auto-paste after installing or rebuilding.
+
+Upstream Maccy documentation and copyright follow.
+
+---
+
 > [!WARNING]
 > **Beware of fake websites impersonating Maccy.** Malicious sites (such as `maccyapp.net` and `maccyapp.com`) distribute malware disguised as Maccy. [**maccy.app**](https://maccy.app) is the **only** official website.
 

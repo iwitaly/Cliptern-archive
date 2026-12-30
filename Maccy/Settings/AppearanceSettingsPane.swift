@@ -4,6 +4,9 @@ import Defaults
 import Settings
 
 struct AppearanceSettingsPane: View {
+  @Default(.shelfMode) private var shelfMode
+  @Default(.shelfCardWidth) private var shelfCardWidth
+  @Default(.shelfHeight) private var shelfHeight
   @Default(.popupPosition) private var popupAt
   @Default(.popupScreen) private var popupScreen
   @Default(.pinTo) private var pinTo
@@ -51,6 +54,28 @@ struct AppearanceSettingsPane: View {
 
   var body: some View {
     Settings.Container(contentWidth: 650) {
+      Settings.Section(label: { Text("History layout") }) {
+        Picker("", selection: $shelfMode) {
+          Text("Bottom shelf").tag(true)
+          Text("Compact list").tag(false)
+        }
+        .labelsHidden()
+        .pickerStyle(.segmented)
+        .frame(width: 240)
+        if shelfMode {
+          HStack {
+            Text("Card width")
+            Slider(value: $shelfCardWidth, in: 160...320, step: 10)
+            Text("\(Int(shelfCardWidth)) pt").monospacedDigit()
+          }
+          HStack {
+            Text("Panel height")
+            Slider(value: $shelfHeight, in: 220...400, step: 10)
+            Text("\(Int(shelfHeight)) pt").monospacedDigit()
+          }
+        }
+      }
+
       Settings.Section(label: { Text("PopupAt", tableName: "AppearanceSettings") }) {
         HStack {
           Picker("", selection: $popupAt) {

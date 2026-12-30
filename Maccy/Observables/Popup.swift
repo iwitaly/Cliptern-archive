@@ -115,12 +115,19 @@ class Popup {
 
   func resize(height: CGFloat) {
     self.height = suitableHeight(for: height)
-    AppState.shared.appDelegate?.panel.verticallyResize(to: preferredHeight(for: self.height))
+    if !Defaults[.shelfMode] {
+      AppState.shared.appDelegate?.panel.verticallyResize(to: preferredHeight(for: self.height))
+    }
     needsResize = false
   }
 
   private func handleFirstKeyDown() {
     guard !AppState.shared.isEditingItem else { return }
+
+    if Defaults[.shelfMode] {
+      if isClosed() { open(height: height) } else { close() }
+      return
+    }
 
     if isClosed() {
       open(height: height)
@@ -135,6 +142,11 @@ class Popup {
 
   private func handleEvent(_ event: NSEvent) -> NSEvent? {
     guard !AppState.shared.isEditingItem else { return event }
+    if Defaults[.shelfMode] {
+      guard !isClosed(), event.type == .keyDown,
+            event.window === AppState.shared.appDelegate?.panel else { return event }
+      return handleShelfKey(event)
+    }
 
     switch event.type {
     case .keyDown:
@@ -144,6 +156,59 @@ class Popup {
     default:
       return event
     }
+  }
+
+  private func handleShelfKey(_ event: NSEvent) -> NSEvent? {
+    let app = AppState.shared
+    if let client = event.window?.firstResponder as? NSTextInputClient, client.hasMarkedText() {
+      return event
+    }
+    let items = app.history.items
+    let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting(.capsLock)
+    if isHotKeyCode(Int(event.keyCode)) && isHotKeyModifiers(event.modifierFlags) {
+      close()
+      return nil
+    }
+    switch event.keyCode {
+    // Left/right and up/down navigate the entire strip, independent of viewport.
+    case 123, 124, 125, 126:
+      guard flags.isEmpty else { return event }
+      let direction = event.keyCode == 123 || event.keyCode == 126 ? -1 : 1
+      guard !items.isEmpty else { return nil }
+      let index = app.navigator.leadHistoryItem.flatMap { items.firstIndex(of: $0) }
+      let next = index.map { min(max($0 + direction, 0), items.count - 1) } ?? 0
+      app.navigator.select(item: items[next])
+      return nil
+    case 36, 76:
+      if let item = app.navigator.leadHistoryItem, items.contains(item) {
+        app.history.select(item, flags: flags)
+      }
+      return nil
+    case 53:
+      close()
+      return nil
+    default:
+      break
+    }
+    if KeyChord(event) == .openPreferences {
+      close()
+      app.openPreferences()
+      return nil
+    }
+    if KeyChord(event) == .pinOrUnpin {
+      app.togglePin()
+      return nil
+    }
+    if KeyChord(event) == .deleteCurrentItem {
+      app.deleteSelection()
+      app.navigator.select(item: app.history.items.first)
+      return nil
+    }
+    if let item = app.history.pressedShortcutItem {
+      app.history.select(item, flags: flags)
+      return nil
+    }
+    return event
   }
 
   private func handleKeyDown(_ event: NSEvent) -> NSEvent? {

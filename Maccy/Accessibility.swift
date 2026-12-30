@@ -1,11 +1,12 @@
 import AppKit
 
 struct Accessibility {
-  private static var allowed: Bool { AXIsProcessTrustedWithOptions(nil) }
+  static var allowed: Bool { CGPreflightPostEventAccess() }
 
-  static func check() {
-    guard !allowed else {
-      return
-    }
+  /// Ask for permission to post the paste keystroke, rather than assuming
+  /// the older Accessibility preference pane exists on this macOS version.
+  @discardableResult
+  static func check() -> Bool {
+    allowed || CGRequestPostEventAccess()
   }
 }

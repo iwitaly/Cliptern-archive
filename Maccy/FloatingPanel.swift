@@ -9,7 +9,7 @@ class FloatingPanel<Content: View>: NSPanel, NSWindowDelegate {
   let onClose: () -> Void
 
   override var isMovable: Bool {
-    get { Defaults[.popupPosition] != .statusItem }
+    get { !Defaults[.shelfMode] && Defaults[.popupPosition] != .statusItem }
     set {}
   }
 
@@ -83,9 +83,25 @@ class FloatingPanel<Content: View>: NSPanel, NSWindowDelegate {
   }
 
   func open(height: CGFloat, at popupPosition: PopupPosition = Defaults[.popupPosition]) {
+    if Defaults[.shelfMode] {
+      let active = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
+      guard let frame = active?.visibleFrame else { return }
+      let width = min(frame.width - 32, 1600)
+      let height = min(CGFloat(Defaults[.shelfHeight]), frame.height - 32)
+      styleMask.remove(.resizable)
+      setFrame(NSRect(x: frame.midX - width / 2, y: frame.minY + 12,
+                      width: width, height: height), display: true)
+      AppState.shared.history.searchQuery = ""
+      AppState.shared.navigator.select(item: AppState.shared.history.items.first)
+      isPresented = true
+      orderFrontRegardless()
+      makeKey()
+      return
+    }
+    styleMask.insert(.resizable)
     let size = Defaults[.windowSize]
     let miniumHeight: CGFloat = AppState.shared.popup.minimumHeight
-    let finalWidth = min(frame.width, size.width)
+    let finalWidth = size.width
     let finalHeight = max(min(height, size.height), miniumHeight)
     setContentSize(NSSize(width: finalWidth, height: finalHeight))
     setFrameOrigin(popupPosition.origin(size: frame.size, statusBarButton: statusBarButton))
@@ -120,6 +136,7 @@ class FloatingPanel<Content: View>: NSPanel, NSWindowDelegate {
   }
 
   func saveWindowPosition() {
+    guard !Defaults[.shelfMode] else { return }
     if let screenFrame = screen?.visibleFrame {
       // Only store the size of the window without the preview
       let width = AppState.shared.preview.contentWidth
@@ -136,6 +153,7 @@ class FloatingPanel<Content: View>: NSPanel, NSWindowDelegate {
   }
 
   func windowWillResize(_ sender: NSWindow, to frameSize: NSSize) -> NSSize {
+    guard !Defaults[.shelfMode] else { return frameSize }
     let preview = AppState.shared.preview
 
     if inLiveResize && preview.resizingMode == .none {
@@ -178,11 +196,11 @@ class FloatingPanel<Content: View>: NSPanel, NSWindowDelegate {
   }
 
   func windowWillMove(_ notification: Notification) {
-    determinePreviewPlacement()
+    if !Defaults[.shelfMode] { determinePreviewPlacement() }
   }
 
   func windowDidMove(_ notification: Notification) {
-    determinePreviewPlacement()
+    if !Defaults[.shelfMode] { determinePreviewPlacement() }
   }
 
   func windowWillStartLiveResize(_ notification: Notification) {
@@ -195,6 +213,7 @@ class FloatingPanel<Content: View>: NSPanel, NSWindowDelegate {
   }
 
   func windowDidBecomeKey(_ notification: Notification) {
+    guard !Defaults[.shelfMode] else { return }
     AppState.shared.preview.enableAutoOpen()
 
     if AppState.shared.navigator.leadHistoryItem != nil {
@@ -234,20 +253,19 @@ class FloatingPanel<Content: View>: NSPanel, NSWindowDelegate {
 }
 
 private struct FloatingPanelRootView<Content: View>: View {
-  @State private var appState = AppState.shared
+  @Default(.shelfMode) private var shelfMode
 
   let content: Content
   let onWindowDragEnded: () -> Void
 
   var body: some View {
-    content
-      // The safe area is ignored because the title bar still interferes with the geometry
-      .ignoresSafeArea()
-      .gesture(
-        DragGesture()
-          .onEnded { _ in
-            onWindowDragEnded()
-          }
-      )
+    if shelfMode {
+      content.ignoresSafeArea()
+    } else {
+      content
+        // The safe area is ignored because the title bar still interferes with the geometry
+        .ignoresSafeArea()
+        .gesture(DragGesture().onEnded { _ in onWindowDragEnded() })
+    }
   }
 }
