@@ -82,6 +82,20 @@ extension SharedStateTests {
       #expect(app.navigator.leadHistoryItem == items.first)
       try press(kVK_RightArrow, "\u{F703}", flags: [.function, .numericPad])
       #expect(app.navigator.leadHistoryItem == items[1])
+      try press(kVK_RightArrow, "\u{F703}", flags: [.function, .numericPad, .shift])
+      try press(kVK_RightArrow, "\u{F703}", flags: .shift)
+      #expect(app.navigator.selection.items == [items[1], items[2], items[3]])
+      #expect(items[3].multiSelectionIndex == 2)
+      try press(kVK_LeftArrow, "\u{F702}", flags: .shift)
+      #expect(app.navigator.selection.items == [items[1], items[2]])
+      #expect(!items[3].isSelected)
+      try press(kVK_LeftArrow, "\u{F702}", flags: .shift)
+      try press(kVK_LeftArrow, "\u{F702}", flags: .shift)
+      try press(kVK_LeftArrow, "\u{F702}", flags: .shift)
+      #expect(app.navigator.selection.items == [items[1], items[0]])
+      #expect(items[0].multiSelectionIndex == 1)
+      try press(kVK_RightArrow, "\u{F703}")
+      #expect(app.navigator.selection.items == [items[1]])
       try press(kVK_LeftArrow, "\u{F702}")
       #expect(app.navigator.leadHistoryItem == items.first)
       try press(kVK_DownArrow, "\u{F701}", flags: .command)
@@ -110,6 +124,22 @@ extension SharedStateTests {
       #expect(board.string(forType: .string) == text)
       #expect(board.string(forType: .source) == "com.apple.TextEdit")
       #expect(board.data(forType: .rtf) == (plain ? nil : data))
+
+      app.history.searchQuery = ""
+      app.popup.open(height: 0)
+      let cards = app.history.items.toArray()
+      let textIndex = try #require(cards.firstIndex(where: { $0.title == text }))
+      let direction = textIndex > 0 ? -1 : 1
+      app.navigator.select(item: cards[textIndex])
+      try press(direction < 0 ? kVK_LeftArrow : kVK_RightArrow,
+                direction < 0 ? "\u{F702}" : "\u{F703}", flags: .shift)
+      let second = cards[textIndex + direction]
+      #expect(app.navigator.selection.items == [cards[textIndex], second])
+      try press(kVK_Return, "\r", flags: plain ? .shift : [])
+      #expect(!panel.isPresented)
+      #expect(board.string(forType: .string) == text + "\n" + second.title)
+      #expect((board.data(forType: .rtf) == nil) == plain)
+      #expect(Clipboard.shared.changeCount == board.changeCount)
     }
   }
 }

@@ -119,6 +119,7 @@ final class ShelfScrollView: NSScrollView {
     let delta = abs(dx) >= abs(dy) ? dx : dy
     guard delta != 0 else { return }
     scrollTo(contentView.bounds.minX - delta * (event.hasPreciseScrollingDeltas ? 1 : 52))
+    guard !AppState.shared.navigator.isMultiSelectInProgress else { return }
     // Keep Return meaningful even after the previously selected card is off screen.
     guard let index = selectedIndex, items.indices.contains(index) else { return }
     let viewport = contentView.bounds
@@ -148,16 +149,15 @@ final class ShelfScrollView: NSScrollView {
     }
     for index in range {
       let item = items[index]
-      let selected = index == selectedIndex
       let rect = NSRect(x: inset + CGFloat(index) * strideWidth, y: 26,
                         width: cardWidth, height: max(1, contentSize.height - 36))
       if let cell = cells[index] {
-        if cell.rootView.item.id != item.id || cell.rootView.selected != selected {
-          cell.rootView = ShelfCellView(item: item, index: index, selected: selected)
+        if cell.rootView.item !== item {
+          cell.rootView = ShelfCellView(item: item, index: index)
         }
         if cell.frame != rect { cell.frame = rect }
       } else {
-        let cell = ShelfCell(rootView: ShelfCellView(item: item, index: index, selected: selected))
+        let cell = ShelfCell(rootView: ShelfCellView(item: item, index: index))
         cell.sizingOptions = []
         cell.frame = rect
         cells[index] = cell
@@ -178,10 +178,17 @@ private final class ShelfCell: NSHostingView<ShelfCellView> {
   }
 
   override func mouseDown(with event: NSEvent) {
+    let navigator = AppState.shared.navigator
     if event.clickCount == 2 {
       AppState.shared.popup.acceptShelfItem(rootView.item, flags: event.modifierFlags)
+    } else if event.modifierFlags.contains(.shift) {
+      navigator.extendShelfSelection(to: rootView.item)
+    } else if event.modifierFlags.contains(.command) {
+      if !rootView.item.isSelected || navigator.selection.count > 1 {
+        navigator.addToSelection(item: rootView.item)
+      }
     } else {
-      AppState.shared.navigator.select(item: rootView.item)
+      navigator.select(item: rootView.item)
     }
   }
 }
@@ -189,11 +196,10 @@ private final class ShelfCell: NSHostingView<ShelfCellView> {
 private struct ShelfCellView: View {
   let item: HistoryItemDecorator
   let index: Int
-  let selected: Bool
   private var app: AppState { .shared }
 
   var body: some View {
-    ShelfCard(item: item, selected: selected, index: index)
+    ShelfCard(item: item, selected: item.isSelected, index: index)
       .id(item.id)
       .contextMenu {
         Button("Paste") { app.popup.acceptShelfItem(item) }

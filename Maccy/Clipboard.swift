@@ -131,6 +131,80 @@ class Clipboard {
     }
   }
 
+  /// Build the complete selection before replacing the clipboard. Most text
+  /// editors read only the first string, while Finder needs one item per file.
+  @MainActor
+  func copyShelfGroup(_ items: [HistoryItemDecorator], removeFormatting: Bool) -> Bool {
+    guard items.count > 1 else { return false }
+    var objects: [NSPasteboardItem] = []
+    var textRun: [HistoryItem] = []
+
+    func flushText() -> Bool {
+      guard !textRun.isEmpty else { return true }
+      guard let text = Self.joinedText(textRun, removeFormatting: removeFormatting) else { return false }
+      objects.append(text)
+      textRun.removeAll(keepingCapacity: true)
+      return true
+    }
+
+    for clip in items {
+      let item = clip.item
+      let files = item.fileURLs
+      if !files.isEmpty {
+        guard flushText() else { return false }
+        for url in files {
+          let file = NSPasteboardItem()
+          guard file.setString(url.absoluteString, forType: .fileURL) else { return false }
+          objects.append(file)
+        }
+      } else if item.imageData != nil {
+        guard flushText() else { return false }
+        let image = NSPasteboardItem()
+        for content in item.contents {
+          let type = NSPasteboard.PasteboardType(content.type)
+          if StorageType.images.types.contains(type), let data = content.value {
+            guard image.setData(data, forType: type) else { return false }
+          }
+        }
+        guard !image.types.isEmpty else { return false }
+        objects.append(image)
+      } else {
+        textRun.append(item)
+      }
+    }
+    guard flushText(), !objects.isEmpty else { return false }
+    objects.first?.setString("", forType: .fromMaccy)
+    pasteboard.clearContents()
+    guard pasteboard.writeObjects(objects) else { return false }
+    // Keep the individual clips in history without creating a merged duplicate.
+    changeCount = pasteboard.changeCount
+    sync()
+    return true
+  }
+
+  private static func joinedText(_ items: [HistoryItem], removeFormatting: Bool) -> NSPasteboardItem? {
+    let joined = NSMutableAttributedString()
+    var hasFormatting = false
+    for item in items {
+      let rich = removeFormatting ? nil : item.rtf
+      guard let plain = ShelfAction.plainText(item.text, rtf: rich ?? item.rtf, html: item.html) else { return nil }
+      let part = rich ?? NSAttributedString(string: plain)
+      if joined.length > 0, joined.string.last?.isNewline != true, part.string.first?.isNewline != true {
+        joined.append(NSAttributedString(string: "\n"))
+      }
+      joined.append(part)
+      hasFormatting = hasFormatting || rich != nil
+    }
+    let result = NSPasteboardItem()
+    if hasFormatting {
+      let range = NSRange(location: 0, length: joined.length)
+      guard let rtf = joined.rtf(from: range, documentAttributes: [:]),
+            result.setData(rtf, forType: .rtf) else { return nil }
+    }
+    guard result.setString(joined.string, forType: .string) else { return nil }
+    return result
+  }
+
   @MainActor
   func pasteAfterClosingShelf(to target: NSRunningApplication) {
     let version = pasteboard.changeCount

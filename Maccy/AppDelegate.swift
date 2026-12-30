@@ -35,7 +35,27 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
   private var statusItemVisibilityObserver: NSKeyValueObservation?
 
+  private static var hasEarlierInstance: Bool {
+    #if DEBUG
+    if isTesting { return false }
+    #endif
+    guard let identifier = Bundle.main.bundleIdentifier else { return false }
+    let current = NSRunningApplication.current
+    return NSRunningApplication.runningApplications(withBundleIdentifier: identifier).contains { other in
+      guard other != current, !other.isTerminated else { return false }
+      if other.isFinishedLaunching { return true }
+
+      // Concurrent launches must agree on the winner, even when launched outside Launch Services.
+      let otherLaunch = other.launchDate ?? .distantFuture
+      let currentLaunch = current.launchDate ?? .distantFuture
+      return (otherLaunch, other.processIdentifier) < (currentLaunch, current.processIdentifier)
+    }
+  }
+
   func applicationWillFinishLaunching(_ notification: Notification) { // swiftlint:disable:this function_body_length
+    // Stop before opening the shared store or registering shortcuts. Normal termination can clear history.
+    if Self.hasEarlierInstance { exit(EXIT_SUCCESS) }
+
     #if DEBUG
     if Self.isTesting {
       // Start from a clean slate for the isolated testing preferences.

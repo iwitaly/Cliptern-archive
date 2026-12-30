@@ -45,6 +45,7 @@ enum ShelfCommand: Equatable {
   }
 
   case navigate(Navigation)
+  case extend(Navigation)
   case accept(ShelfAction, index: Int? = nil)
   case dismiss
   case preview
@@ -68,6 +69,8 @@ enum ShelfCommand: Equatable {
     switch (keyCode, flags) {
     case (kVK_LeftArrow, []), (kVK_UpArrow, []): return .navigate(.previous)
     case (kVK_RightArrow, []), (kVK_DownArrow, []): return .navigate(.next)
+    case (kVK_LeftArrow, .shift), (kVK_UpArrow, .shift): return .extend(.previous)
+    case (kVK_RightArrow, .shift), (kVK_DownArrow, .shift): return .extend(.next)
     case (kVK_UpArrow, .command): return .navigate(.first)
     case (kVK_DownArrow, .command): return .navigate(.last)
     case (kVK_Return, _), (kVK_ANSI_KeypadEnter, _): return .accept(ShelfAction(flags: flags))

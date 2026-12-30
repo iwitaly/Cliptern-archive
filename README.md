@@ -4,6 +4,7 @@ A local MIT-licensed fork of [Maccy](https://github.com/p0deje/Maccy), with an o
 
 - **⌘ ⇧ V** opens the shelf across the bottom of the active display. Drag the top edge to adjust its height.
 - Use **← / →**, the trackpad, or the mouse wheel to browse. **⌘↑ / ⌘↓** move to the first or last clip. Click to select.
+- Hold **Shift** and use the arrows to grow or shrink a selection. **Shift-click** selects a range and **⌘-click** toggles individual cards. The numbers show the paste order, starting with the first card you chose. **Return** pastes the group, **Shift-Return** removes text formatting, and **⌘C** copies the group. Text clips are separated by line breaks. Support for multiple images or files depends on the destination app.
 - **Return** or a double-click pastes the original. **Shift-Return** pastes plain text. **⌘C** or **Option-Return** copies without pasting. **⌘1…9** selects and pastes directly. Hold Shift for plain text.
 - **Space** toggles the large preview. The arrow keys still work while it is open. Start typing or use **⌘F** to search. Escape backs out of the preview, query, search field and shelf in that order.
 - Each card includes its source when available. Thumbnails are generated locally for image data and accessible image or PDF files. Inaccessible files show a file icon. Links show the domain and URL without contacting the site.

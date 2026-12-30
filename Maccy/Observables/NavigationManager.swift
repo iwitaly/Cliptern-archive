@@ -135,6 +135,12 @@ class NavigationManager { // swiftlint:disable:this type_body_length
     }
   }
 
+  // Keep the first card fixed when the moving end crosses the anchor.
+  func extendShelfSelection(to item: HistoryItemDecorator) {
+    isManualMultiSelect = false
+    extendSelection(from: selection.first ?? leadHistoryItem ?? item, to: item, isRange: true)
+  }
+
   func extendSelection(
     from fromItem: HistoryItemDecorator,
     to toItem: HistoryItemDecorator,

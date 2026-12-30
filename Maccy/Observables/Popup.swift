@@ -178,13 +178,23 @@ class Popup {
     acceptShelfItem(item, action: ShelfAction(flags: flags))
   }
 
-  private func acceptShelfItem(_ item: HistoryItemDecorator, action: ShelfAction) {
+  private func acceptShelfItem(_ item: HistoryItemDecorator, action: ShelfAction, useSelection: Bool = true) {
     let app = AppState.shared
     guard let panel = app.appDelegate?.panel, app.history.items.contains(item) else { return }
     let target = shelfTarget
-    panel.dismissForPaste()
-    // Copy first so that manual paste still works if event posting is denied.
-    Clipboard.shared.copy(item.item, removeFormatting: action == .pastePlain)
+    let selection = app.navigator.selection.items
+    if useSelection && item.isSelected && selection.count > 1 {
+      let visible = Set(app.history.items.map(\.id))
+      guard selection.allSatisfy({ visible.contains($0.id) }),
+            Clipboard.shared.copyShelfGroup(selection, removeFormatting: action == .pastePlain) else {
+        NSSound.beep()
+        return
+      }
+      panel.dismissForPaste()
+    } else {
+      panel.dismissForPaste()
+      Clipboard.shared.copy(item.item, removeFormatting: action == .pastePlain)
+    }
     if action != .copy, let target {
       Clipboard.shared.pasteAfterClosingShelf(to: target)
     }
@@ -214,17 +224,21 @@ class Popup {
     )
     let items = app.history.items
     switch command {
-    case .navigate(let navigation):
+    case .navigate(let navigation), .extend(let navigation):
       let current = app.navigator.leadHistoryItem.flatMap { items.firstIndex(of: $0) }
       if let index = navigation.index(from: current, count: items.count) {
         app.navigator.isKeyboardNavigating = true
-        app.navigator.select(item: items[index])
+        if case .extend = command {
+          app.navigator.extendShelfSelection(to: items[index])
+        } else {
+          app.navigator.select(item: items[index])
+        }
       }
     case .accept(let action, let index):
       guard !event.isARepeat else { return nil }
       let current = index ?? app.navigator.leadHistoryItem.flatMap { items.firstIndex(of: $0) } ?? 0
       if items.indices.contains(current) {
-        acceptShelfItem(items[current], action: action)
+        acceptShelfItem(items[current], action: action, useSelection: index == nil)
       }
     case .dismiss:
       guard !event.isARepeat else { return nil }

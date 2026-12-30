@@ -273,7 +273,16 @@ private struct ShelfPreview: View {
         Text(verbatim: summary.kind.title)
       }
       Spacer(minLength: 0)
-      if let index, (0..<9).contains(index) {
+      if !expanded, let position = item.multiSelectionIndex {
+        Text(verbatim: "\(position + 1)")
+          .font(.system(size: 12, weight: .bold).monospacedDigit())
+          .foregroundStyle(.white)
+          .padding(.horizontal, 5)
+          .frame(minWidth: 20, minHeight: 20)
+          .background(Color.blue, in: Capsule())
+          .layoutPriority(1)
+          .accessibilityLabel("Selection \(position + 1)")
+      } else if let index, (0..<9).contains(index) {
         Text(verbatim: "⌘\(index + 1)")
           .monospacedDigit()
           .fontWeight(.medium)

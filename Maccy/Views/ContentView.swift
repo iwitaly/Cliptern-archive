@@ -149,8 +149,11 @@ private struct ShelfView: View {
     }
     .onChange(of: clips.map(\.id), initial: true) { _, ids in
       if ids.isEmpty { panel?.closeShelfPreview() }
-      if selected.map({ !ids.contains($0) }) ?? true {
+      let available = Set(ids)
+      if selected.map({ !available.contains($0) }) ?? true {
         app.navigator.select(item: clips.first)
+      } else if app.navigator.selection.items.contains(where: { !available.contains($0.id) }) {
+        app.navigator.select(item: app.navigator.leadHistoryItem)
       }
     }
   }
@@ -177,6 +180,13 @@ private struct ShelfView: View {
           .disabled(selected == nil)
         }
         Spacer()
+        if app.navigator.selection.count > 1 {
+          Text("\(app.navigator.selection.count) selected")
+            .font(.system(size: 13, weight: .medium).monospacedDigit())
+            .padding(.horizontal, 10)
+            .frame(height: 26)
+            .background(Color.blue.opacity(0.16), in: Capsule())
+        }
         options
       }
 

@@ -25,6 +25,7 @@ struct ShelfCommandsTests {
       precondition(command(key, [.option, .function]) == .accept(.copy))
     }
     precondition(command(kVK_ANSI_C, .command) == .accept(.copy))
+    precondition(command(kVK_ANSI_V, .command) == nil)
     precondition(command(kVK_ANSI_F, .command) == .search)
     precondition(command(kVK_ANSI_F) == nil)
     precondition(command(kVK_Escape, preview: true) == .dismiss)
@@ -40,6 +41,12 @@ struct ShelfCommandsTests {
     }
 
     precondition(command(kVK_LeftArrow, [.function, .numericPad]) == .navigate(.previous))
+    for key in [kVK_LeftArrow, kVK_UpArrow] {
+      precondition(command(key, [.function, .numericPad, .shift]) == .extend(.previous))
+    }
+    for key in [kVK_RightArrow, kVK_DownArrow] {
+      precondition(command(key, [.shift, .capsLock], searchEmpty: false) == .extend(.next))
+    }
     precondition(command(kVK_UpArrow, searchEmpty: false) == .navigate(.previous))
     precondition(command(kVK_DownArrow) == .navigate(.next))
     precondition(command(kVK_RightArrow, preview: true) == .navigate(.next))
