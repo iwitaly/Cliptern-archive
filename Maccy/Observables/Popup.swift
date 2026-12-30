@@ -164,7 +164,7 @@ class Popup {
       return event
     }
     let items = app.history.items
-    let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting(.capsLock)
+    let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.capsLock, .numericPad, .function])
     if isHotKeyCode(Int(event.keyCode)) && isHotKeyModifiers(event.modifierFlags) {
       close()
       return nil

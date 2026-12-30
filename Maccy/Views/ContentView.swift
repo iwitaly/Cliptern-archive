@@ -322,7 +322,7 @@ private struct ShelfCard: View {
           }
           .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         } else {
-          Text(item.text.isEmpty ? item.title : item.text)
+          Text((item.text.isEmpty ? item.title : item.text).removingScalarsUnsafeForTitleLayout().shortened(to: 1400))
             .font(.system(size: 13))
             .lineLimit(6)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
