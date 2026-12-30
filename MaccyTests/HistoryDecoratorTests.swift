@@ -1,14 +1,10 @@
 import AppKit
 import Testing
-import Defaults
 @testable import Maccy
 
 extension SharedStateTests {
   @MainActor
   final class HistoryItemDecoratorTests {
-    let savedHighlightMatch = Defaults[.highlightMatch]
-    let savedImageMaxHeight = Defaults[.imageMaxHeight]
-
     var firstCopiedAt: Date! {
       let formatter = DateFormatter()
       formatter.dateFormat = "yyyy/MM/dd HH:mm:ss"
@@ -21,23 +17,12 @@ extension SharedStateTests {
       return formatter.date(from: "2020/07/10 12:41:34")
     }
 
-    init() {
-      Defaults[.highlightMatch] = .bold
-      Defaults[.imageMaxHeight] = 40
-    }
-
-    deinit {
-      Defaults[.imageMaxHeight] = savedImageMaxHeight
-      Defaults[.highlightMatch] = savedHighlightMatch
-    }
-
     @Test("String")
     func string() {
       let title = "foo"
       let itemDecorator = historyItemDecorator(title)
       #expect(itemDecorator.title == title)
-      #expect(itemDecorator.previewImage == nil)
-      #expect(itemDecorator.thumbnailImage == nil)
+      #expect(!itemDecorator.hasImage)
     }
 
     @Test("RTF")
@@ -48,8 +33,7 @@ extension SharedStateTests {
       )
       let itemDecorator = historyItemDecorator(rtf, .rtf)
       #expect(itemDecorator.title == "foo")
-      #expect(itemDecorator.previewImage == nil)
-      #expect(itemDecorator.thumbnailImage == nil)
+      #expect(!itemDecorator.hasImage)
     }
 
     @Test("HTML")
@@ -57,27 +41,25 @@ extension SharedStateTests {
       let html = "<a href='#'>foo</a>".data(using: .utf8)
       let itemDecorator = historyItemDecorator(html, .html)
       #expect(itemDecorator.title == "foo")
-      #expect(itemDecorator.previewImage == nil)
-      #expect(itemDecorator.thumbnailImage == nil)
+      #expect(!itemDecorator.hasImage)
     }
 
-    @Test("Image")
-    func image() throws {
-      let image = try #require(NSImage(named: "StatusBarMenuImage"))
-      let itemDecorator = historyItemDecorator(image)
-      itemDecorator.sizeImages()
-      #expect(itemDecorator.title == "")
-      #expect(try #require(itemDecorator.previewImage).size == image.size)
-      #expect(try #require(itemDecorator.thumbnailImage).size == image.size)
-    }
-
-    // We also need to add test for image with width bigger than max width.
-    @Test("Image with height bigger than max height")
-    func imageWithHeightBiggerThanMaxHeight() throws {
+    @Test("Shelf previews are bounded and retain source dimensions")
+    func shelfPreview() async throws {
       let image = try #require(NSImage(named: "NSApplicationIcon"))
-      let itemDecorator = historyItemDecorator(image)
-      itemDecorator.sizeImages()
-      #expect(try #require(itemDecorator.thumbnailImage).size == NSSize(width: 40, height: 40))
+      let item = historyItemDecorator(image)
+      let bytes = try #require(item.item.imageData)
+      let result = await ShelfRenderer.shared.image(for: item.id, input: .bytes(bytes), maximum: 40)
+      let thumbnail = try #require(result)
+      #expect(max(thumbnail.image.width, thumbnail.image.height) <= 40)
+      #expect(thumbnail.dimensions != nil)
+      #expect(item.hasImage)
+    }
+
+    @Test("An invalid pasteboard image does not crash the shelf")
+    func invalidImage() async {
+      let result = await ShelfRenderer.shared.image(for: UUID(), input: .bytes(Data([0, 1])), maximum: 40)
+      #expect(result == nil)
     }
 
     @Test("File", arguments: ["/tmp/foo.bar", "/tmp/产品培训/产品培训.txt"])
@@ -85,16 +67,14 @@ extension SharedStateTests {
       let url = URL(fileURLWithPath: path)
       let itemDecorator = historyItemDecorator(url)
       #expect(itemDecorator.title == "file://\(path)")
-      #expect(itemDecorator.previewImage == nil)
-      #expect(itemDecorator.thumbnailImage == nil)
+      #expect(!itemDecorator.hasImage)
     }
 
     @Test("Item without data")
     func itemWithoutData() {
       let itemDecorator = historyItemDecorator(nil)
       #expect(itemDecorator.title == "")
-      #expect(itemDecorator.previewImage == nil)
-      #expect(itemDecorator.thumbnailImage == nil)
+      #expect(!itemDecorator.hasImage)
     }
 
     @Test("Unpinned by default")
@@ -117,19 +97,12 @@ extension SharedStateTests {
       #expect(weakDecorator == nil)
     }
 
-    @Test("Highlight")
-    func highlight() throws {
-      let itemDecorator = historyItemDecorator("foo bar baz")
-      itemDecorator.highlight("random", [
-        range(from: 1, to: 2, in: itemDecorator),
-        range(from: 8, to: 10, in: itemDecorator)
-      ])
-      var expectedTitle = AttributedString("foo bar baz")
-      expectedTitle[try #require(expectedTitle.range(of: "oo"))].font = .bold(.body)()
-      expectedTitle[try #require(expectedTitle.range(of: "baz"))].font = .bold(.body)()
-      #expect(itemDecorator.attributedTitle == expectedTitle)
-      itemDecorator.highlight("", [])
-      #expect(itemDecorator.attributedTitle == nil)
+    @Test("Editing the title preserves card identity and selection")
+    func stableIdentity() {
+      let card = historyItemDecorator("foo")
+      let selected: Set = [card]
+      card.title = "updated"
+      #expect(selected.contains(card))
     }
 
     private func historyItemDecorator(
@@ -215,15 +188,6 @@ extension SharedStateTests {
       item.numberOfCopies = 2
 
       return HistoryItemDecorator(item)
-    }
-
-    // swiftlint:disable:next identifier_name
-    private func range(from: Int, to: Int, in item: HistoryItemDecorator) -> Range<String.Index> {
-      let startIndex = item.title.startIndex
-      let lowerBound = item.title.index(startIndex, offsetBy: from)
-      let upperBound = item.title.index(startIndex, offsetBy: to + 1)
-
-      return lowerBound..<upperBound
     }
   }
 }

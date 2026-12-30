@@ -1,6 +1,40 @@
 import AppKit
 import Carbon.HIToolbox
 
+/// Ranges follow the user's selection direction, even when the moving end
+/// passes back over the anchor. All inputs refer to the current filtered shelf.
+enum ShelfSelection {
+  static func range<C: RandomAccessCollection>(
+    from anchor: C.Element, to lead: C.Element, in items: C
+  ) -> [C.Element]? where C.Element: Equatable {
+    guard let start = items.firstIndex(of: anchor),
+          let end = items.firstIndex(of: lead) else { return nil }
+    if start > end { return Array(items[end...start].reversed()) }
+    return Array(items[start...end])
+  }
+
+  /// A numbered shortcut or double-click targets just one card. A stale
+  /// selection must never paste clips that a search or filter has hidden.
+  static func clips<C: Collection>(
+    for item: C.Element, selection: [C.Element], visible: C, useSelection: Bool
+  ) -> [C.Element]? where C.Element: Identifiable {
+    guard useSelection, selection.count > 1, selection.contains(where: { $0.id == item.id }) else {
+      return visible.contains(where: { $0.id == item.id }) ? [item] : nil
+    }
+    let ids = Set(visible.map(\.id))
+    guard selection.allSatisfy({ ids.contains($0.id) }) else { return nil }
+    return selection
+  }
+}
+
+/// Access representations lazily. In particular, plain-text paste shouldn't
+/// parse a rich document if the source already supplied a string.
+protocol ShelfTextSource {
+  var text: String? { get }
+  var rtf: NSAttributedString? { get }
+  var html: NSAttributedString? { get }
+}
+
 /// Explicit menu actions are literal. Shortcuts and double-clicks use the shelf preference.
 enum ShelfAction: Equatable {
   case paste
@@ -26,6 +60,31 @@ enum ShelfAction: Equatable {
     if let text = rtf()?.string, !text.isEmpty { return text }
     if let text = html()?.string, !text.isEmpty { return text }
     return nil
+  }
+
+  /// Prepare a single pasteboard object for adjacent text clips, retaining
+  /// the plain representation for destinations that don't accept RTF.
+  func joinedText<Source: ShelfTextSource>(_ items: [Source], separator: ShelfSeparator) -> NSPasteboardItem? {
+    guard !items.isEmpty else { return nil }
+    let joined = NSMutableAttributedString()
+    var hasFormatting = false
+    for item in items {
+      if self != .pastePlain, let rich = item.rtf, rich.length > 0 {
+        separator.append(rich, to: joined)
+        hasFormatting = true
+      } else {
+        guard let text = Self.plainText(item.text, rtf: item.rtf, html: item.html) else { return nil }
+        separator.append(NSAttributedString(string: text), to: joined)
+      }
+    }
+    let result = NSPasteboardItem()
+    if hasFormatting {
+      let range = NSRange(location: 0, length: joined.length)
+      guard let rtf = joined.rtf(from: range, documentAttributes: [:]),
+            result.setData(rtf, forType: .rtf) else { return nil }
+    }
+    guard result.setString(joined.string, forType: .string) else { return nil }
+    return result
   }
 }
 

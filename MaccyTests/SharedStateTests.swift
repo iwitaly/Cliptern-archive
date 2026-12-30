@@ -28,9 +28,7 @@ extension SharedStateTests {
       try #require(board.name != .general)
       let app = AppState.shared
       let panel = try #require(app.appDelegate?.panel)
-      let oldMode = Defaults[.shelfMode]
       let oldSize = Defaults[.size]
-      Defaults[.shelfMode] = true
       Defaults[.size] = 32
       app.history.clearAll()
       board.clearContents()
@@ -42,7 +40,6 @@ extension SharedStateTests {
         board.clearContents()
         Clipboard.shared.changeCount = board.changeCount
         Defaults[.size] = oldSize
-        Defaults[.shelfMode] = oldMode
       }
 
       let text = "Привет, shelf"
@@ -71,7 +68,7 @@ extension SharedStateTests {
         panel.sendEvent(event)
       }
 
-      app.popup.open(height: 0)
+      app.popup.open()
       try #require(panel.isPresented)
       let display = try #require(panel.screen)
       #expect(panel.frame.minX == display.frame.minX)
@@ -100,11 +97,10 @@ extension SharedStateTests {
       #expect(app.navigator.leadHistoryItem == items.first)
       try press(kVK_DownArrow, "\u{F701}", flags: .command)
       #expect(app.navigator.leadHistoryItem == items.last)
-      #expect(app.navigator.scrollTarget == items.last?.id)
 
       // Exercise the actual scrolling implementation in a deterministic viewport.
       let scroller = ShelfScrollView(frame: NSRect(x: 0, y: 0, width: 900, height: 220))
-      scroller.update(items: items, selected: app.navigator.leadSelection, cardWidth: 240)
+      scroller.update(items: items, selected: app.navigator.leadHistoryItem?.id, cardWidth: 240)
       let document = try #require(scroller.documentView)
       #expect(scroller.contentView.bounds.minX > 0)
       #expect(scroller.contentView.bounds.maxX == document.frame.maxX)
@@ -126,7 +122,7 @@ extension SharedStateTests {
       #expect(board.data(forType: .rtf) == (plain ? nil : data))
 
       app.history.searchQuery = ""
-      app.popup.open(height: 0)
+      app.popup.open()
       let cards = app.history.items.toArray()
       let textIndex = try #require(cards.firstIndex(where: { $0.title == text }))
       let direction = textIndex > 0 ? -1 : 1

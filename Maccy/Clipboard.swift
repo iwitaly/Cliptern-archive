@@ -2,6 +2,8 @@ import AppKit
 import Defaults
 import Sauce
 
+extension HistoryItem: ShelfTextSource {}
+
 class Clipboard {
   static let shared = Clipboard()
 
@@ -11,7 +13,18 @@ class Clipboard {
   var changeCount: Int
 
   #if DEBUG
-  let pasteboard = History.isRunningUnitTests ? NSPasteboard.withUniqueName() : NSPasteboard.general
+  let pasteboard: NSPasteboard = {
+    if AppDelegate.isTesting {
+      // The UI test runner and the app share a per-test pasteboard. Never
+      // fall back to the user's clipboard in a test session.
+      let prefix = "io.iwitaly.MaccyExtended.uitest."
+      guard let name = ProcessInfo.processInfo.environment["MACCY_UI_PASTEBOARD"],
+            name.hasPrefix(prefix), UUID(uuidString: String(name.dropFirst(prefix.count))) != nil
+      else { return .withUniqueName() }
+      return NSPasteboard(name: .init(name))
+    }
+    return History.isRunningUnitTests ? .withUniqueName() : .general
+  }()
   #else
   private let pasteboard = NSPasteboard.general
   #endif
@@ -131,24 +144,41 @@ class Clipboard {
     }
   }
 
+  @MainActor
+  func copyShelfSelection(
+    _ item: HistoryItemDecorator,
+    selection: [HistoryItemDecorator],
+    visible: some Collection<HistoryItemDecorator>,
+    action: ShelfAction,
+    useSelection: Bool
+  ) -> Bool {
+    guard let clips = ShelfSelection.clips(
+      for: item, selection: selection, visible: visible, useSelection: useSelection
+    ) else { return false }
+    if clips.count == 1 {
+      copy(item.item, removeFormatting: action == .pastePlain)
+      return true
+    }
+    return copyShelfGroup(clips.map(\.item), action: action)
+  }
+
   /// Build the complete selection before replacing the clipboard. Most text
   /// editors read only the first string, while Finder needs one item per file.
   @MainActor
-  func copyShelfGroup(_ items: [HistoryItemDecorator], removeFormatting: Bool) -> Bool {
-    guard items.count > 1 else { return false }
+  private func copyShelfGroup(_ items: [HistoryItem], action: ShelfAction) -> Bool {
+    let separator = ShelfSeparator(rawValue: Defaults[.shelfSeparator]) ?? .newLine
     var objects: [NSPasteboardItem] = []
     var textRun: [HistoryItem] = []
 
     func flushText() -> Bool {
       guard !textRun.isEmpty else { return true }
-      guard let text = Self.joinedText(textRun, removeFormatting: removeFormatting) else { return false }
+      guard let text = action.joinedText(textRun, separator: separator) else { return false }
       objects.append(text)
       textRun.removeAll(keepingCapacity: true)
       return true
     }
 
-    for clip in items {
-      let item = clip.item
+    for item in items {
       let files = item.fileURLs
       if !files.isEmpty {
         guard flushText() else { return false }
@@ -180,27 +210,6 @@ class Clipboard {
     changeCount = pasteboard.changeCount
     sync()
     return true
-  }
-
-  private static func joinedText(_ items: [HistoryItem], removeFormatting: Bool) -> NSPasteboardItem? {
-    let joined = NSMutableAttributedString()
-    let separator = ShelfSeparator(rawValue: Defaults[.shelfSeparator]) ?? .newLine
-    var hasFormatting = false
-    for item in items {
-      let rich = removeFormatting ? nil : item.rtf
-      guard let plain = ShelfAction.plainText(item.text, rtf: rich ?? item.rtf, html: item.html) else { return nil }
-      let part = rich ?? NSAttributedString(string: plain)
-      separator.append(part, to: joined)
-      hasFormatting = hasFormatting || rich != nil
-    }
-    let result = NSPasteboardItem()
-    if hasFormatting {
-      let range = NSRange(location: 0, length: joined.length)
-      guard let rtf = joined.rtf(from: range, documentAttributes: [:]),
-            result.setData(rtf, forType: .rtf) else { return nil }
-    }
-    guard result.setString(joined.string, forType: .string) else { return nil }
-    return result
   }
 
   @MainActor
@@ -292,12 +301,6 @@ class Clipboard {
     }
 
     changeCount = pasteboard.changeCount
-
-    if pasteboard.pasteboardItems?.contains(where: { $0.types.contains(.fromMaccy) }) != true {
-      // External copy occurred. Stop the current paste stack.
-      // Maybe queue it into the paste stack? Configurable behaviour?
-      AppState.shared.history.interruptPasteStack()
-    }
 
     if Defaults[.ignoreEvents] {
       if Defaults[.ignoreOnlyNextEvent] {

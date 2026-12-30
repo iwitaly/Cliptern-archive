@@ -19,7 +19,7 @@ struct ShelfEditor: ViewModifier {
         panel.makeKey()
       }
     }) { request in
-      ItemEditorView(for: request.item, shelf: true, rename: request.rename)
+      ItemEditorView(for: request.item, rename: request.rename)
         .environment(app)
     }
   }

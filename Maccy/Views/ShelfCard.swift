@@ -430,17 +430,17 @@ private struct ShelfSummary {
 
 // Only immutable data crosses actors. Do not materialize a full NSImage on
 // the main thread just to decide whether a card is an image.
-private nonisolated enum ShelfSource: Sendable {
+nonisolated enum ShelfSource: Sendable {
   case bytes(Data)
   case localFile(URL, pdf: Bool)
 }
 
-private nonisolated struct ShelfThumbnail: Sendable {
+nonisolated struct ShelfThumbnail: Sendable {
   let image: CGImage
   let dimensions: String?
 }
 
-private actor ShelfRenderer {
+actor ShelfRenderer {
   static let shared = ShelfRenderer()
   private let cache = NSCache<NSString, Entry>()
 

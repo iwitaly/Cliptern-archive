@@ -1,11 +1,18 @@
 // Run from the repository root, without starting the app, reading the clipboard,
 // requesting permissions, or posting any keyboard events:
-// swiftc Maccy/ShelfCommands.swift Tests/ShelfCommandsTests.swift -o .build/test-shelf && .build/test-shelf
+// swiftc Maccy/ShelfCommands.swift Tests/ShelfCommandsTests.swift -o /tmp/test-shelf && /tmp/test-shelf
 import AppKit
 import Carbon.HIToolbox
 
 @main
 struct ShelfCommandsTests {
+  private struct Clip: Identifiable, Equatable, ShelfTextSource {
+    let id: Int
+    let text: String?
+    var rtf: NSAttributedString?
+    var html: NSAttributedString?
+  }
+
   @MainActor
   static func main() {
     func command(
@@ -94,6 +101,88 @@ struct ShelfCommandsTests {
     let list = NSMutableAttributedString(string: "🍑")
     ShelfSeparator.comma.append(NSAttributedString(string: "\n🍒"), to: list)
     precondition(list.string == "🍑, 🍒")
-    print("Passed shelf shortcut, navigation, search, paste formatting and separator tests.")
+
+    testSelectionAndPasteOrder()
+    testPasteRepresentations()
+    print("Passed shelf shortcuts, navigation, range selection, search, paste order, formats and separators.")
+  }
+
+  @MainActor
+  private static func testSelectionAndPasteOrder() {
+    let cards = (0...4).map { Clip(id: $0, text: String($0)) }
+    var selected = [cards[2]]
+
+    func extend(_ key: Int, expected: [Int]) {
+      let command = ShelfCommand.resolve(
+        keyCode: key, modifiers: [.shift, .function, .numericPad],
+        searchEmpty: false, previewVisible: false, pastePlainByDefault: false
+      )
+      guard case .extend(let move) = command,
+            let anchor = selected.first, let lead = selected.last,
+            let index = move.index(from: cards.firstIndex(of: lead), count: cards.count),
+            let range = ShelfSelection.range(from: anchor, to: cards[index], in: cards) else {
+        preconditionFailure("Shift-arrow must resolve to a valid selection")
+      }
+      selected = range
+      precondition(selected.map(\.id) == expected)
+    }
+
+    extend(kVK_RightArrow, expected: [2, 3])
+    extend(kVK_DownArrow, expected: [2, 3, 4])
+    extend(kVK_RightArrow, expected: [2, 3, 4])
+    extend(kVK_LeftArrow, expected: [2, 3])
+    extend(kVK_UpArrow, expected: [2])
+    extend(kVK_UpArrow, expected: [2, 1])
+    extend(kVK_LeftArrow, expected: [2, 1, 0])
+    extend(kVK_LeftArrow, expected: [2, 1, 0])
+    precondition(ShelfSelection.range(from: cards[2], to: cards[0], in: cards[1...]) == nil)
+
+    func clips(_ index: Int, visible: [Clip]? = nil, useSelection: Bool = true) -> [Clip]? {
+      ShelfSelection.clips(
+        for: cards[index], selection: selected, visible: visible ?? cards, useSelection: useSelection
+      )
+    }
+    precondition(clips(0) == selected)
+    precondition(clips(2, useSelection: false) == [cards[2]])
+    precondition(clips(3) == [cards[3]])
+    precondition(clips(0, visible: []) == nil)
+    precondition(clips(0, visible: [cards[0], cards[1]]) == nil)
+    precondition(clips(2, visible: [cards[0]], useSelection: false) == nil)
+    for action in [ShelfAction.paste, .pastePlain, .copy] {
+      for separator in [ShelfSeparator.newLine, .comma, .space] {
+        let object = action.joinedText(selected, separator: separator)
+        let expected = ["2", "1", "0"].joined(separator: separator.rawValue)
+        precondition(object?.string(forType: .string) == expected)
+        precondition(object?.data(forType: .rtf) == nil)
+      }
+    }
+    // Noncontiguous Command-click selections retain the order of clicks.
+    selected = [cards[3], cards[0], cards[2]]
+    precondition(clips(0) == selected)
+  }
+
+  @MainActor
+  private static func testPasteRepresentations() {
+    let styled = NSAttributedString(string: "Bold", attributes: [.underlineStyle: 1])
+    let clips = [Clip(id: 1, text: "Plain", rtf: styled), Clip(id: 2, text: "End")]
+    for action in [ShelfAction.paste, .copy] {
+      guard let object = action.joinedText(clips, separator: .comma),
+            let data = object.data(forType: .rtf),
+            let rich = NSAttributedString(rtf: data, documentAttributes: nil) else {
+        preconditionFailure("Original format must include RTF")
+      }
+      precondition(object.string(forType: .string) == "Bold, End")
+      precondition(rich.string == "Bold, End")
+      precondition(rich.attribute(.underlineStyle, at: 0, effectiveRange: nil) as? Int == 1)
+    }
+    let plain = ShelfAction.pastePlain.joinedText(clips, separator: .space)
+    precondition(plain?.string(forType: .string) == "Plain End")
+    precondition(plain?.types == [.string])
+    let fallback = [Clip(id: 1, text: nil, rtf: styled), Clip(id: 2, text: nil, html: styled)]
+    let converted = ShelfAction.pastePlain.joinedText(fallback, separator: .newLine)
+    precondition(converted?.string(forType: .string) == "Bold\nBold")
+    precondition(converted?.types == [.string])
+    precondition(ShelfAction.paste.joinedText([Clip](), separator: .space) == nil)
+    precondition(ShelfAction.paste.joinedText(clips + [Clip(id: 3, text: nil)], separator: .space) == nil)
   }
 }

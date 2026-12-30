@@ -3,64 +3,20 @@ import Defaults
 import Settings
 
 struct StorageSettingsPane: View {
-  @Observable
-  class ViewModel {
-    var saveFiles = false {
-      didSet {
-        Defaults.withoutPropagation {
-          if saveFiles {
-            Defaults[.enabledPasteboardTypes].formUnion(StorageType.files.types)
-          } else {
-            Defaults[.enabledPasteboardTypes].subtract(StorageType.files.types)
-          }
-        }
-      }
-    }
-
-    var saveImages = false {
-      didSet {
-        Defaults.withoutPropagation {
-          if saveImages {
-            Defaults[.enabledPasteboardTypes].formUnion(StorageType.images.types)
-          } else {
-            Defaults[.enabledPasteboardTypes].subtract(StorageType.images.types)
-          }
-        }
-      }
-    }
-
-    var saveText = false {
-      didSet {
-        Defaults.withoutPropagation {
-          if saveText {
-            Defaults[.enabledPasteboardTypes].formUnion(StorageType.text.types)
-          } else {
-            Defaults[.enabledPasteboardTypes].subtract(StorageType.text.types)
-          }
-        }
-      }
-    }
-
-    private var observer: Defaults.Observation?
-
-    init() {
-      observer = Defaults.observe(.enabledPasteboardTypes) { change in
-        self.saveFiles = change.newValue.isSuperset(of: StorageType.files.types)
-        self.saveImages = change.newValue.isSuperset(of: StorageType.images.types)
-        self.saveText = change.newValue.isSuperset(of: StorageType.text.types)
-      }
-    }
-
-    isolated deinit {
-      observer?.invalidate()
-    }
-  }
-
+  @Default(.enabledPasteboardTypes) private var enabledTypes
   @Default(.size) private var size
   @Default(.sortBy) private var sortBy
+  @Default(.pinTo) private var pinTo
   @Default(.historyRetentionDays) private var retentionDays
+  @State private var storageSize = Storage.shared.size
   @State private var proposedDays = 0
   @State private var confirmExpiration = false
+
+  private func saves(_ type: StorageType) -> Binding<Bool> {
+    Binding(get: { enabledTypes.isSuperset(of: type.types) }, set: { enabled in
+      enabledTypes = enabled ? enabledTypes.union(type.types) : enabledTypes.subtracting(type.types)
+    })
+  }
 
   private var retentionChoice: Binding<Int> {
     Binding(get: { retentionDays }, set: { days in
@@ -73,9 +29,6 @@ struct StorageSettingsPane: View {
     })
   }
 
-  @State private var viewModel = ViewModel()
-  @State private var storageSize = Storage.shared.size
-
   private let sizeFormatter: NumberFormatter = {
     let formatter = NumberFormatter()
     formatter.minimum = 1
@@ -84,66 +37,54 @@ struct StorageSettingsPane: View {
   }()
 
   var body: some View {
-    Settings.Container(contentWidth: 450) {
-      Settings.Section(
-        bottomDivider: true,
-        label: { Text("Save", tableName: "StorageSettings") }
-      ) {
-        Toggle(
-          isOn: $viewModel.saveFiles,
-          label: { Text("Files", tableName: "StorageSettings") }
-        )
-        Toggle(
-          isOn: $viewModel.saveImages,
-          label: { Text("Images", tableName: "StorageSettings") }
-        )
-        Toggle(
-          isOn: $viewModel.saveText,
-          label: { Text("Text", tableName: "StorageSettings") }
-        )
-        Text("SaveDescription", tableName: "StorageSettings")
-          .controlSize(.small)
-          .foregroundStyle(.gray)
+    Settings.Container(contentWidth: 500) {
+      Settings.Section(bottomDivider: true, label: { Text("Save", tableName: "StorageSettings") }) {
+        HStack(spacing: 15) {
+          Toggle(isOn: saves(.text)) { Text("Text", tableName: "StorageSettings") }
+          Toggle(isOn: saves(.images)) { Text("Images", tableName: "StorageSettings") }
+          Toggle(isOn: saves(.files)) { Text("Files", tableName: "StorageSettings") }
+        }
       }
 
       Settings.Section(label: { Text("Size", tableName: "StorageSettings") }) {
         HStack {
           TextField("", value: $size, formatter: sizeFormatter)
             .frame(width: 80)
-            .help(Text("SizeTooltip", tableName: "StorageSettings"))
             .accessibilityLabel(Text("Size", tableName: "StorageSettings"))
           Stepper("", value: $size, in: 1...999)
             .labelsHidden()
             .accessibilityLabel(Text("Size", tableName: "StorageSettings"))
           Text(storageSize)
+            .foregroundStyle(.secondary)
             .controlSize(.small)
-            .foregroundStyle(.gray)
             .help(Text("CurrentSizeTooltip", tableName: "StorageSettings"))
-            .onAppear {
-              storageSize = Storage.shared.size
-            }
+            .onAppear { storageSize = Storage.shared.size }
         }
       }
 
-      Settings.Section(label: { Text("Keep history") }) {
-        Picker("Keep history", selection: retentionChoice) {
-          Text("7 days").tag(7)
-          Text("30 days").tag(30)
-          Text("90 days").tag(90)
-          Text("No time limit").tag(0)
+      Settings.Section(bottomDivider: true, label: { Text("Keep history", tableName: "StorageSettings") }) {
+        Picker("", selection: retentionChoice) {
+          Text("7 days", tableName: "StorageSettings").tag(7)
+          Text("30 days", tableName: "StorageSettings").tag(30)
+          Text("90 days", tableName: "StorageSettings").tag(90)
+          Text("No time limit", tableName: "StorageSettings").tag(0)
         }
         .labelsHidden()
-        .frame(width: 160, alignment: .leading)
-        .alert("Shorten clipboard history?", isPresented: $confirmExpiration) {
-          Button("Cancel", role: .cancel) {}
-          Button("Apply", role: .destructive) { retentionDays = proposedDays }
+        .accessibilityLabel(Text("Keep history", tableName: "StorageSettings"))
+        .frame(width: 200, alignment: .leading)
+        .alert(Text("Shorten clipboard history?", tableName: "StorageSettings"), isPresented: $confirmExpiration) {
+          Button(role: .cancel) {} label: { Text("Cancel", tableName: "StorageSettings") }
+          Button(role: .destructive) { retentionDays = proposedDays } label: {
+            Text("Apply", tableName: "StorageSettings")
+          }
         } message: {
-          Text("This permanently deletes unpinned clips last copied \(proposedDays) or more days ago. You can’t undo this.")
+          Text("Permanently delete unpinned clips last copied \(proposedDays) or more days ago?", tableName: "StorageSettings")
         }
-        Text("The size limit still applies. Pinned clips are kept until you remove them.")
+        Text("Pinned clips are exempt from both limits.", tableName: "StorageSettings")
           .controlSize(.small)
           .foregroundStyle(.secondary)
           .fixedSize(horizontal: false, vertical: true)
+          .frame(maxWidth: 312, alignment: .leading)
       }
 
       Settings.Section(label: { Text("SortBy", tableName: "StorageSettings") }) {
@@ -153,9 +94,19 @@ struct StorageSettingsPane: View {
           }
         }
         .labelsHidden()
-        .frame(width: 160, alignment: .leading)
-        .help(Text("SortByTooltip", tableName: "StorageSettings"))
+        .frame(width: 200, alignment: .leading)
         .accessibilityLabel(Text("SortBy", tableName: "StorageSettings"))
+      }
+
+      Settings.Section(label: { Text("Pinned clips", tableName: "StorageSettings") }) {
+        Picker("", selection: $pinTo) {
+          Text("First", tableName: "StorageSettings").tag(PinsPosition.top)
+          Text("Last", tableName: "StorageSettings").tag(PinsPosition.bottom)
+        }
+        .labelsHidden()
+        .accessibilityLabel(Text("Pinned clips", tableName: "StorageSettings"))
+        .pickerStyle(.segmented)
+        .frame(width: 200)
       }
     }
   }

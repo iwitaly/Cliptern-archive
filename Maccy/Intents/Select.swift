@@ -1,4 +1,6 @@
 import AppIntents
+import AppKit
+import Defaults
 
 struct Select: AppIntent, CustomIntentMigratedAppIntent {
   static let intentClassName = "SelectIntent"
@@ -16,20 +18,22 @@ struct Select: AppIntent, CustomIntentMigratedAppIntent {
   @Parameter(title: "Number", default: 1, requestValueDialog: "What is the number of the item?")
   var number: Int
 
-  private let positionOffset = 1
-
   func perform() async throws -> some IntentResult & ReturnsValue<String> {
     let value = try await MainActor.run { () -> String in
       let items = AppState.shared.history.items
-      let index = number - positionOffset
-      guard items.count >= index else {
+      guard number > 0, number <= items.count else {
         throw AppIntentError.notFound
       }
 
-      let value = items[index].title
-      AppState.shared.history.select(items[index], flags: .currentModifierFlags)
-
-      return value
+      let card = items[number - 1]
+      let title = card.title
+      if let action = ShelfAction(shortcutModifiers: .currentModifierFlags) {
+        AppState.shared.popup.close()
+        Clipboard.shared.copy(card.item, removeFormatting: action == .pastePlain)
+        if action != .copy { Clipboard.shared.paste() }
+        AppState.shared.history.searchQuery = ""
+      }
+      return title
     }
 
     return .result(value: value)

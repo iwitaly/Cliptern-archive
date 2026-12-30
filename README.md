@@ -1,4 +1,4 @@
-# Maccy Extended v3.0.0
+# Maccy Extended v3.1.0
 
 A local clipboard manager for macOS 14 and later, built on [Maccy](https://github.com/p0deje/Maccy). Browse your history on a shelf across the bottom of the active display. Each card shows a preview and the source app when available.
 
@@ -45,12 +45,21 @@ The numbers on selected cards show their paste order, starting with the first ca
 
 Paste Queue needs **System Settings → Privacy & Security → Input Monitoring** to detect **⌘V** in other apps. You can still paste the whole group with **Return** without enabling Input Monitoring.
 
-In **Settings → General → Paste format**, choose **Original** (default) or **Plain text**. Holding **Shift** reverses that choice for one paste. The explicit **Paste** and **Paste as Plain Text** menu actions always use the original and plain formats respectively. The compact list has its own paste settings.
+In **Settings → General → Paste format**, choose **Original** (default) or **Plain text**. Holding **Shift** reverses that choice for one paste. The explicit **Paste** and **Paste as Plain Text** menu actions always use the original and plain formats respectively.
+
+## Settings
+
+Press **⌘,** while the shelf is open or choose **Settings…** from the shelf menu.
+
+- **General** controls launch at login, shortcuts, search, paste format and the separator between clips.
+- **Appearance** offers **System** (default), **Light** and **Dark** themes. Adjust the card width, shelf height and menu bar icon here. The shelf follows the active window when opened with the keyboard. A menu bar click opens it on the display you clicked.
+- **History** lets you choose which types to save, how to sort clips and whether pinned items come first or last.
+- **Privacy** lets you pause recording, exclude sensitive content and clear unpinned history or all clips and pinboards. Both manual clear actions ask for confirmation.
 
 ## History and privacy
 
-- Under **Settings → Storage**, the defaults are **999 unpinned clips** and **No time limit**. You can also set clips to expire **7**, **30** or **90 days** after you last copied them. Shortening the retention period can permanently delete older clips. Pinned clips are exempt from both limits.
-- **Settings → Ignore → Ignore passwords** is on by default. It skips copies identified as coming from supported password managers, including Apple Passwords and 1Password. It cannot recognize a password copied as ordinary text from another app. Clips marked as concealed are always excluded, even when this option is off.
+- Under **Settings → History**, the defaults are **999 unpinned clips** and **No time limit**. You can also set clips to expire **7**, **30** or **90 days** after you last copied them. Shortening the retention period can permanently delete older clips. Pinned clips are exempt from both limits.
+- **Settings → Privacy → Ignore passwords** is on by default. It skips copies identified as coming from supported password managers, including Apple Passwords and 1Password. It cannot recognize a password copied as ordinary text from another app. Clips marked as concealed are always excluded, even when this option is off.
 - History and preferences are stored locally and separately from the original Maccy.
 
 ## Build or update locally

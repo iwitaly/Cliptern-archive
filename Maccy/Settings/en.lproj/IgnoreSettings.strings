@@ -1,12 +1,21 @@
-"Title" = "Ignore";
+"Title" = "Privacy";
 "ApplicationsTab" = "Applications";
-"IgnoredAppsDescription" = "It's possible to ignore copies coming from certain applications.\nPlease note that the way it works is not bullet-proof, so it's better to use pasteboard types when possible.";
-"IgnoredAllAppsExceptListed" = "Ignore all applications except listed";
+"IgnoredAppsDescription" = "Add apps to exclude from history, or record only from the apps listed here. Some copies have no identifiable source.";
+"IgnoredAllAppsExceptListed" = "Record only from these apps";
 "PasteboardTypesTab" = "Pasteboard types";
-"IgnoredPasteboardTypesDescription" = "It's possible to ignore certain pasteboard item types from remembering.\nBy default, some known application-specific types are defined. You can remove them and add any custom types you want.";
+"IgnoredPasteboardTypesDescription" = "Skip copies containing these pasteboard types. Reset restores the default exclusions.";
 "IgnoredPasteboardTypesReset" = "Reset";
 "RegexpTab" = "Regular expressions";
-"IgnoredRegexpsDescription" = "It's possible to ignore certain copies from remembering based on defined regular expressions.";
-
+"IgnoredRegexpsDescription" = "Skip text matching any of these regular expressions.";
 "IgnorePasswords" = "Ignore passwords";
 "IgnorePasswordsHelp" = "Skip copies from known password managers, including 1Password and Apple Passwords. Items marked confidential are always skipped. Unmarked passwords copied as ordinary text can still be saved.";
+"Pause clipboard history" = "Pause clipboard history";
+"Clear History…" = "Clear History…";
+"Clear Everything…" = "Clear Everything…";
+"Clear everything?" = "Clear everything?";
+"Clear unpinned history?" = "Clear unpinned history?";
+"Cancel" = "Cancel";
+"Clear" = "Clear";
+"All clips, including pins and pinboards, will be permanently deleted." = "All clips, including pins and pinboards, will be permanently deleted.";
+"Unpinned clips will be permanently deleted. Pins and pinboards will stay." = "Unpinned clips will be permanently deleted. Pins and pinboards will stay.";
+"The system clipboard will also be cleared." = "The system clipboard will also be cleared.";

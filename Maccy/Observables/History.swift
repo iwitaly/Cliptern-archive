@@ -1,19 +1,15 @@
-// swiftlint:disable file_length
-import AppKit.NSRunningApplication
+import AppKit.NSEvent
 import Defaults
 import Foundation
 import Logging
 import Observation
 import Sauce
-import Settings
 import SwiftData
 
 @Observable
-class History: ItemsContainer { // swiftlint:disable:this type_body_length
+final class History { // swiftlint:disable:this type_body_length
   static let shared = History()
   let logger = Logger(label: "org.p0deje.Maccy")
-
-  var pasteStack: PasteStack?
 
   var shelfPinnedOnly = false
 
@@ -60,47 +56,25 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
   var searchQuery: String = "" {
     didSet(previousSearchQuery) {
       guard searchQuery != previousSearchQuery else { return }
-      if Defaults[.shelfMode] {
-        throttler.cancel()
-        updateSearchResults()
-        AppState.shared.navigator.select(item: items.first)
-        return
-      }
-      throttler.throttle { [self] in
-        updateSearchResults()
-
-        if searchQuery.isEmpty {
-          AppState.shared.navigator.select(item: firstUnpinnedItem)
-        } else {
-          AppState.shared.navigator.highlightFirst()
-        }
-
-        AppState.shared.popup.needsResize = true
-      }
+      updateSearchResults()
+      AppState.shared.navigator.select(item: items.first)
     }
   }
 
-  var pressedShortcutItem: HistoryItemDecorator? {
-    NSApp.currentEvent.flatMap { shortcutItem(for: $0) }
-  }
-
+  // Numeric shortcuts follow the visible card positions. Only letter pins
+  // need to be resolved separately, and only within the current filter.
   func shortcutItem(for event: NSEvent) -> HistoryItemDecorator? {
     guard event.type == .keyDown else { return nil }
-    let modifierFlags = event.modifierFlags
+    let modifiers = event.modifierFlags
       .intersection(.deviceIndependentFlagsMask)
-      .subtracting(.capsLock)
-
-    guard HistoryItemAction(modifierFlags) != .unknown else {
-      return nil
-    }
-
-    let key = Sauce.shared.key(for: Int(event.keyCode))
-    return items.first { $0.shortcuts.contains(where: { $0.key == key }) }
+      .subtracting([.capsLock, .numericPad, .function])
+    guard modifiers == .command || modifiers == [.command, .shift],
+          let key = Sauce.shared.key(for: Int(event.keyCode)) else { return nil }
+    return items.first { $0.pinShortcut == key }
   }
 
   private let search = Search()
   private let sorter = Sorter()
-  private let throttler = Throttler(minimumDelay: 0.2)
   private let pinManager = PinManager()
   private var allPinnedItems: [HistoryItemDecorator] { pinManager.pinnedItems }
   private var allUnpinnedItems: [HistoryItemDecorator] = []
@@ -121,12 +95,6 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
     #if DEBUG
     guard !Self.isRunningUnitTests else { return }
     #endif
-
-    Task {
-      for await _ in Defaults.updates(.pasteByDefault, initial: false) {
-        updateShortcuts()
-      }
-    }
 
     Task {
       for await _ in Defaults.updates(.sortBy, initial: false) {
@@ -151,14 +119,6 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
         updateTitlesForSpecialSymbols()
       }
     }
-
-    Task {
-      for await _ in Defaults.updates(.imageMaxHeight, initial: false) {
-        for item in items {
-          item.cleanupImages()
-        }
-      }
-    }
   }
 
   @MainActor
@@ -176,11 +136,7 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
     expireHistory()
     limitHistorySize(to: Defaults[.size])
 
-    updateShortcuts()
-    // Ensure that panel size is proper *after* loading all items.
-    Task {
-      AppState.shared.popup.needsResize = true
-    }
+    if !searchQuery.isEmpty { updateSearchResults() }
   }
 
   // An unknown preference must never turn on deletion.
@@ -212,7 +168,7 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
     guard let interval = retentionInterval else { return }
     let app = AppState.shared
     if app.suppressPopupAutoClose {
-      // An editor or drag session may still be using the model objects.
+      // The editor may still be using these model objects.
       scheduleExpiration(at: now.addingTimeInterval(30))
       return
     }
@@ -227,7 +183,6 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
       do {
         // Preserve unrelated pending edits before starting the delete transaction.
         if context.hasChanges { try context.save() }
-        expired.forEach(cleanup)
         try context.transaction {
           for clip in expired { deleteFromStorage(clip.item) }
         }
@@ -240,12 +195,9 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
       allUnpinnedItems.removeAll { ids.contains($0.id) }
       filteredUnpinnedItems.removeAll { ids.contains($0.id) }
       sessionLog.removeValues { models.contains(ObjectIdentifier($0)) }
-      if pasteStack?.items.contains(where: { ids.contains($0.id) }) == true { interruptPasteStack() }
       if app.navigator.selection.items.contains(where: { ids.contains($0.id) }) {
         app.navigator.select(item: items.first)
       }
-      updateUnpinnedShortcuts()
-      app.popup.needsResize = true
     }
     if let oldest = allUnpinnedItems.lazy.filter(\.isUnpinned).map(\.item.lastCopiedAt).min() {
       scheduleExpiration(at: oldest.addingTimeInterval(interval))
@@ -254,7 +206,8 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
 
   @MainActor
   private func limitHistorySize(to maxSize: Int) {
-    if allUnpinnedItems.count >= maxSize {
+    let maxSize = max(0, maxSize)
+    if allUnpinnedItems.count > maxSize {
       allUnpinnedItems[maxSize...].forEach(delete)
     }
   }
@@ -291,7 +244,6 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
       item.application = source ?? existingHistoryItem.application ?? item.application
       logger.info("Removing duplicate history item")
       if let existingDecorator = firstStoredItem(where: { $0.item == existingHistoryItem }) {
-        cleanup(existingDecorator)
         allUnpinnedItems.removeAll { $0 == existingDecorator }
         if existingDecorator.isPinned {
           replacedPinnedItem = existingDecorator
@@ -304,31 +256,23 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
       }
     }
 
-    // Remove exceeding items. Do this after the item is added to avoid removing something
-    // if a duplicate was found as then the size already stayed the same.
+    // Reserve space only after merging any duplicate. Pins are exempt.
     limitHistorySize(to: item.pin == nil ? Defaults[.size] - 1 : Defaults[.size])
 
     sessionLog[Clipboard.shared.changeCount] = item
 
-    let itemDecorator: HistoryItemDecorator
-    if let pin = item.pin {
-      itemDecorator = HistoryItemDecorator(item, shortcuts: KeyShortcut.create(character: pin))
+    let itemDecorator = HistoryItemDecorator(item)
+    if item.pin != nil {
       if let replacedPinnedItem {
         pinManager.replace(replacedPinnedItem, with: itemDecorator)
       } else {
         pinManager.add(itemDecorator)
       }
     } else {
-      itemDecorator = HistoryItemDecorator(item)
       insertUnpinned(itemDecorator)
     }
 
-    if searchQuery.isEmpty {
-      updateUnpinnedShortcuts()
-    } else {
-      updateSearchResults()
-    }
-    AppState.shared.popup.needsResize = true
+    if !searchQuery.isEmpty { updateSearchResults() }
     return itemDecorator
   }
 
@@ -349,7 +293,6 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
   func clear() {
     ShelfQueue.shared.cancel()
     withLogging("Clearing history") {
-      allUnpinnedItems.forEach(cleanup)
       allUnpinnedItems.removeAll()
       filteredUnpinnedItems.removeAll()
       sessionLog.removeValues { $0.pin == nil }
@@ -370,18 +313,15 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
 
     Clipboard.shared.clear()
     AppState.shared.popup.close()
-    Task {
-      AppState.shared.popup.needsResize = true
-    }
   }
 
   @MainActor
   func clearAll() {
     ShelfQueue.shared.cancel()
+    shelfPinnedOnly = false
+    shelfFilter = .init()
     shelfBoards.removeAll()
     withLogging("Clearing all history") {
-      allPinnedItems.forEach(cleanup)
-      allUnpinnedItems.forEach(cleanup)
       allUnpinnedItems.removeAll()
       filteredPinnedItems.removeAll()
       filteredUnpinnedItems.removeAll()
@@ -408,9 +348,6 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
 
     Clipboard.shared.clear()
     AppState.shared.popup.close()
-    Task {
-      AppState.shared.popup.needsResize = true
-    }
   }
 
   @MainActor
@@ -419,7 +356,6 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
 
     if ShelfQueue.shared.contains(item.id) { ShelfQueue.shared.cancel() }
     forgetBoardItem(item)
-    cleanup(item)
     withLogging("Removing history item") {
       deleteFromStorage(item.item)
       Storage.shared.context.processPendingChanges()
@@ -431,11 +367,6 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
     filteredPinnedItems.removeAll { $0 == item }
     filteredUnpinnedItems.removeAll { $0 == item }
     sessionLog.removeValues { $0 == item.item }
-
-    updateUnpinnedShortcuts()
-    Task {
-      AppState.shared.popup.needsResize = true
-    }
   }
 
   @MainActor
@@ -457,132 +388,6 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
   }
 
   @MainActor
-  private func cleanup(_ item: HistoryItemDecorator) {
-    item.cleanupImages()
-  }
-
-  @MainActor
-  func select(_ item: HistoryItemDecorator?, flags modifierFlags: NSEvent.ModifierFlags) {
-    guard let item else {
-      return
-    }
-
-    if modifierFlags.isEmpty {
-      AppState.shared.popup.close()
-      Clipboard.shared.copy(item.item, removeFormatting: Defaults[.removeFormattingByDefault])
-      if Defaults[.pasteByDefault] {
-        Clipboard.shared.paste()
-      }
-    } else {
-      switch HistoryItemAction(modifierFlags) {
-      case .copy:
-        AppState.shared.popup.close()
-        Clipboard.shared.copy(item.item)
-      case .paste:
-        AppState.shared.popup.close()
-        Clipboard.shared.copy(item.item)
-        Clipboard.shared.paste()
-      case .pasteWithoutFormatting:
-        AppState.shared.popup.close()
-        Clipboard.shared.copy(item.item, removeFormatting: true)
-        Clipboard.shared.paste()
-      case .unknown:
-        return
-      }
-    }
-
-    Task {
-      searchQuery = ""
-    }
-  }
-
-  @MainActor
-  func startPasteStack(selection: inout Selection<HistoryItemDecorator>, flags modifierFlags: NSEvent.ModifierFlags) {
-    guard AppState.shared.multiSelectionEnabled else { return }
-    guard let item = selection.first else { return }
-    PasteStack.initializeIfNeeded()
-
-    let stack = PasteStack(items: selection.items, modifierFlags: modifierFlags)
-    pasteStack = stack
-
-    logger.info("Initialising PasteStack with \(stack.items.count) items")
-    logger.info("Copying item from PasteStack")
-
-    if modifierFlags.isEmpty {
-      AppState.shared.popup.close()
-      Clipboard.shared.copy(item.item, removeFormatting: Defaults[.removeFormattingByDefault])
-    } else {
-      switch HistoryItemAction(modifierFlags) {
-      case .copy:
-        AppState.shared.popup.close()
-        Clipboard.shared.copy(item.item)
-      case .paste:
-        AppState.shared.popup.close()
-        Clipboard.shared.copy(item.item)
-      case .pasteWithoutFormatting:
-        AppState.shared.popup.close()
-        Clipboard.shared.copy(item.item, removeFormatting: true)
-        Clipboard.shared.paste()
-      case .unknown:
-        return
-      }
-    }
-
-    Task {
-      searchQuery = ""
-    }
-  }
-
-  func handlePasteStack() {
-    guard let stack = pasteStack else {
-      return
-    }
-
-    guard !stack.items.isEmpty else {
-      pasteStack = nil
-      logger.info("PasteStack is empty")
-      return
-    }
-
-    logger.info("PasteStack pasted an item")
-
-    stack.items.removeFirst()
-
-    guard let item = stack.items.first else {
-      pasteStack = nil
-      logger.info("PasteStack is empty")
-      return
-    }
-
-    logger.info("Copying item from PasteStack. \(stack.items.count) items remaining in stack.")
-
-    Task {
-      if stack.modifierFlags.isEmpty {
-        Clipboard.shared.copy(item.item, removeFormatting: Defaults[.removeFormattingByDefault])
-      } else {
-        switch HistoryItemAction(stack.modifierFlags) {
-        case .copy:
-          Clipboard.shared.copy(item.item)
-        case .paste:
-          Clipboard.shared.copy(item.item)
-        case .pasteWithoutFormatting:
-          Clipboard.shared.copy(item.item, removeFormatting: true)
-        case .unknown:
-          return
-        }
-      }
-    }
-  }
-
-  func interruptPasteStack() {
-    guard pasteStack != nil else {
-      return
-    }
-    logger.info("Interrupting PasteStack")
-    pasteStack = nil
-  }
-
-  @MainActor
   func togglePin(_ item: HistoryItemDecorator?) {
     guard let item else { return }
 
@@ -598,10 +403,6 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
     }
 
     searchQuery = ""
-    updateUnpinnedShortcuts()
-    if item.isUnpinned {
-      AppState.shared.navigator.scrollTarget = item.id
-    }
   }
 
   @MainActor
@@ -619,7 +420,6 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
     if !wasPinned && itemDecorator.isPinned {
       allUnpinnedItems.removeAll { $0 == itemDecorator }
     }
-    updateShortcuts()
   }
 
   @MainActor
@@ -640,23 +440,8 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
   }
 
   private func updateSearchResults() {
-    filteredPinnedItems = filteredItems(
-      from: search.search(string: searchQuery, within: allPinnedItems)
-    )
-    filteredUnpinnedItems = filteredItems(
-      from: search.search(string: searchQuery, within: allUnpinnedItems)
-    )
-
-    updateUnpinnedShortcuts()
-  }
-
-  private func filteredItems(from results: [Search.SearchResult]) -> [HistoryItemDecorator] {
-    results.map { result in
-      let item = result.object
-      item.highlight(searchQuery, result.ranges)
-
-      return item
-    }
+    filteredPinnedItems = search.search(string: searchQuery, within: allPinnedItems).map(\.object)
+    filteredUnpinnedItems = search.search(string: searchQuery, within: allUnpinnedItems).map(\.object)
   }
 
   private func firstStoredItem(
@@ -674,16 +459,6 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
     }
   }
 
-  private func updateShortcuts() {
-    for item in pinManager.pinnedItems {
-      if let pin = item.item.pin {
-        item.shortcuts = KeyShortcut.create(character: pin)
-      }
-    }
-
-    updateUnpinnedShortcuts()
-  }
-
   @MainActor
   private func updateTitlesForSpecialSymbols() {
     for item in items where item.item.imageData == nil {
@@ -695,18 +470,5 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
   private func updateTitle(item: HistoryItemDecorator, title: String) {
     item.title = title
     item.item.title = title
-  }
-
-  private func updateUnpinnedShortcuts() {
-    let shortcutItems = unpinnedItems.filter(\.isVisible)
-    for item in shortcutItems {
-      item.shortcuts = []
-    }
-
-    var index = 1
-    for item in shortcutItems.prefix(9) {
-      item.shortcuts = KeyShortcut.create(character: String(index))
-      index += 1
-    }
   }
 }

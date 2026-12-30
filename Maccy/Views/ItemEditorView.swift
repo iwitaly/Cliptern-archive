@@ -6,11 +6,9 @@ struct ItemEditorView: View {
   @Environment(\.dismiss) private var dismiss
 
   let item: HistoryItemDecorator?
-  private let shelf: Bool
   private let rename: Bool
   private let initialTitle: String
   private let initialPin: String?
-  private let titleDisabled: Bool
   @State private var saveError: String?
 
   @State private var editableTitle: String
@@ -32,13 +30,11 @@ struct ItemEditorView: View {
 
   @FocusState private var focusedField: Field?
 
-  init(for item: HistoryItemDecorator?, shelf: Bool = false, rename: Bool = false) {
+  init(for item: HistoryItemDecorator?, rename: Bool = false) {
     self.item = item
-    self.shelf = shelf
     self.rename = rename
     initialTitle = item?.item.title ?? ""
     initialPin = item?.item.pin
-    titleDisabled = !shelf && item?.hasImage == true
     self._editableTitle = State(initialValue: initialTitle)
     self._editableContent = State(initialValue: LargeTextView.EditorState(text: item?.previewText.string ?? ""))
     self._selectedPin = State(initialValue: initialPin)
@@ -53,10 +49,8 @@ struct ItemEditorView: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 16) {
-      if shelf {
-        Text(item == nil ? "New Text Item" : rename ? "Rename Item" : "Edit Item")
-          .font(.headline)
-      }
+      Text(item == nil ? "New Text Item" : rename ? "Rename Item" : "Edit Item")
+        .font(.headline)
       VStack(alignment: .leading, spacing: 10) {
         HStack(alignment: .firstTextBaseline) {
           Text("Alias", tableName: "PinsSettings")
@@ -64,7 +58,6 @@ struct ItemEditorView: View {
 
           TextField("", text: $editableTitle)
             .accessibilityLabel(Text("Alias", tableName: "PinsSettings"))
-            .disabled(titleDisabled)
             .focused($focusedField, equals: .title)
             .onSubmit(saveChanges)
         }
@@ -107,10 +100,10 @@ struct ItemEditorView: View {
     .accessibilityLabel(Text("EditItem", tableName: "PreviewItemView"))
     .onAppear {
       availablePins = appState.history.availablePins
-      if shelf && !rename && !isContentTooLarge {
+      if !rename && !isContentTooLarge {
         DispatchQueue.main.async { editableContent.focus() }
       } else {
-        focusedField = titleDisabled ? .pin : .title
+        focusedField = .title
       }
     }
     .onExitCommand { dismiss() }
@@ -208,7 +201,7 @@ struct ItemEditorView: View {
 
   private var hasChangesToApply: Bool {
     if item == nil { return editableContent.hasChanges }
-    let titleChanged = !titleDisabled && editableTitle != initialTitle
+    let titleChanged = editableTitle != initialTitle
     let pinChanged = selectedPin != nil && selectedPin != initialPin
     let contentChanged = (isTextContent || isRichText) && editableContent.hasChanges
     return titleChanged || pinChanged || contentChanged
@@ -231,7 +224,7 @@ struct ItemEditorView: View {
       previous.forEach(Storage.shared.context.delete)
       if autoTitle { historyItem.title = historyItem.generateTitle() }
     }
-    if !titleDisabled && title != initialTitle {
+    if title != initialTitle {
       historyItem.title = title.isEmpty && historyItem.imageData == nil ? historyItem.generateTitle() : title
     }
     item.title = historyItem.title
@@ -247,13 +240,13 @@ struct ItemEditorView: View {
     do {
       if let item {
         // Another copy can supersede the original while its editor is open.
-        guard !shelf || appState.history.items.contains(item) else {
+        guard appState.history.items.contains(item) else {
           saveError = "This item changed or was removed. Copy your edits before closing."
           return
         }
         applyChanges(to: item, title: title)
         try Storage.shared.context.save()
-        if shelf { appState.revealSavedShelfItem(item) }
+        appState.revealSavedShelfItem(item)
       } else {
         try appState.saveNewShelfText(editableContent.text, title: title)
       }

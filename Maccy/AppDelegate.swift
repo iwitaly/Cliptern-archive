@@ -63,7 +63,17 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
     #endif
 
-    // Bridge FloatingPanel via AppDelegate.
+    // Apply the app appearance to the shelf, preview, queue and preferences together.
+    Task {
+      for await theme in Defaults.updates(.shelfTheme) {
+        switch theme {
+        case "light": NSApp.appearance = NSAppearance(named: .aqua)
+        case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
+        default: NSApp.appearance = nil
+        }
+      }
+    }
+
     AppState.shared.appDelegate = self
 
     Clipboard.shared.onNewCopy { item in
@@ -128,18 +138,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     disableUnusedGlobalHotkeys()
     Task { try? await AppState.shared.history.load() }
 
-    panel = FloatingPanel(
-      contentRect: NSRect(origin: .zero, size: Defaults[.windowSize]),
-      identifier: Bundle.main.bundleIdentifier ?? "org.p0deje.Maccy",
-      statusBarButton: statusItem.button,
-      onClose: { AppState.shared.popup.reset() }
-    ) {
-      ContentView()
-    }
+    panel = FloatingPanel { ContentView() }
   }
 
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-    panel.toggle(height: AppState.shared.popup.height)
+    panel.toggle()
     return true
   }
 
@@ -158,19 +161,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
   @MainActor
   private func migrateUserDefaults() {
-    ensureMigration(key: "2024-07-01-version-2") {
-      // Start 2.x from scratch.
-      Defaults.reset(.migrations)
-
-      // Inverse hide* configuration keys.
-      Defaults[.showFooter] = !UserDefaults.standard.bool(forKey: "hideFooter")
-      Defaults[.showSearch] = !UserDefaults.standard.bool(forKey: "hideSearch")
-      Defaults[.showTitle] = !UserDefaults.standard.bool(forKey: "hideTitle")
-      UserDefaults.standard.removeObject(forKey: "hideFooter")
-      UserDefaults.standard.removeObject(forKey: "hideSearch")
-      UserDefaults.standard.removeObject(forKey: "hideTitle")
-    }
-
     ensureMigration(key: "2025-07-04-add-jpeg-heic") {
       var types = Defaults[.enabledPasteboardTypes]
       if !types.isDisjoint(with: StorageType.images.types) {
@@ -190,14 +180,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     ensureMigration(key: "2026-09-15-remove-unpersistable-contents") {
       _ = try? Storage.shared.removeUnpersistableContents()
     }
-
-    // The following defaults are not used in Maccy 2.x
-    // and should be removed in 3.x.
-    // - LaunchAtLogin__hasMigrated
-    // - avoidTakingFocus
-    // - saratovSeparator
-    // - maxMenuItemLength
-    // - maxMenuItems
   }
 
   @objc
@@ -216,7 +198,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
       return
     }
 
-    panel.toggle(height: AppState.shared.popup.height, at: .statusItem)
+    panel.toggle(fromMenuBar: true)
   }
 
   private func synchronizeMenuIconText() {

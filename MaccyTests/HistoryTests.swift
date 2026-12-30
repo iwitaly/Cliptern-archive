@@ -287,8 +287,12 @@ extension SharedStateTests {
 
     @Test("Pins without a free key get no shortcuts")
     func noShortcutsForPinWithoutKey() {
-      #expect(KeyShortcut.create(character: "").isEmpty)
-      #expect(KeyShortcut.create(character: "b").count == 3)
+      let clip = historyItem("pin shortcut")
+      let card = HistoryItemDecorator(clip)
+      clip.pin = ""
+      #expect(card.pinShortcut == nil)
+      clip.pin = "b"
+      #expect(card.pinShortcut != nil)
     }
 
     @Test("Pinning after all shortcuts are assigned")

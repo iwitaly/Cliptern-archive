@@ -129,7 +129,7 @@ final class ShelfScrollView: NSScrollView {
     let next = Int(((edge - inset - cardWidth / 2) / strideWidth).rounded())
     let clamped = min(max(0, next), items.count - 1)
     selectedIndex = clamped
-    AppState.shared.navigator.selectWithoutScrolling(item: items[clamped])
+    AppState.shared.navigator.select(item: items[clamped])
     updateVisibleCells()
   }
 
