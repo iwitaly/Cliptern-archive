@@ -134,7 +134,11 @@ class Clipboard {
   @MainActor
   func pasteAfterClosingShelf(to target: NSRunningApplication) {
     let version = pasteboard.changeCount
-    guard Accessibility.check() else { return }
+    if #available(macOS 27.3, *) {
+      guard Accessibility.allowsPaste(into: target) else { return }
+    } else {
+      guard Accessibility.check() else { return }
+    }
 
     // Let the nonactivating panel release keyboard focus. Never deliver a
     // pending paste to a different app or paste a newer clipboard by accident.
@@ -239,10 +243,15 @@ class Clipboard {
       return
     }
 
-    let sourceAppBundle = source ?? sourceApp?.bundleIdentifier
-    if let sourceAppBundle, shouldIgnore(sourceAppBundle) {
-      return
+    let foregroundBundle = source ?? sourceApp?.bundleIdentifier
+    let declaredSource = pasteboard.string(forType: .source).flatMap { bundle in
+      !bundle.isEmpty && bundle.contains(".") && bundle.count <= 255 &&
+        NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) != nil ? bundle : nil
     }
+    let sourceAppBundle = declaredSource ?? foregroundBundle
+    // A declared source must never defeat the user's ignore rules.
+    if let foregroundBundle, shouldIgnore(foregroundBundle) { return }
+    if let declaredSource, shouldIgnore(declaredSource) { return }
 
     // Some applications (BBEdit, Edge) add 2 items to pasteboard when copying
     // so it's better to merge all data into a single record.

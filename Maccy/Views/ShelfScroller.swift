@@ -68,7 +68,21 @@ final class ShelfScrollView: NSScrollView {
   }
 
   @objc private func revealSelection() {
+    // Recreate hosts laid out in an offscreen panel. AppKit can otherwise
+    // retain an empty, clipped first layer until it scrolls out and back in.
+    cells.values.forEach { $0.removeFromSuperview() }
+    cells.removeAll(keepingCapacity: true)
     refreshLayout(reveal: true)
+    DispatchQueue.main.async { [weak self] in
+      guard let self, window?.isVisible == true else { return }
+      refreshLayout(reveal: true)
+      documentView?.needsDisplay = true
+      for host in cells.values {
+        host.needsLayout = true
+        host.layoutSubtreeIfNeeded()
+        host.needsDisplay = true
+      }
+    }
   }
 
   private func refreshLayout(reveal: Bool) {
@@ -137,11 +151,12 @@ final class ShelfScrollView: NSScrollView {
       let selected = index == selectedIndex
       let rect = NSRect(x: inset + CGFloat(index) * strideWidth, y: 26,
                         width: cardWidth, height: max(1, contentSize.height - 36))
-      if let cell = cells[index], cell.rootView.item.id == item.id {
-        if cell.rootView.selected != selected { cell.rootView = ShelfCellView(item: item, index: index, selected: selected) }
+      if let cell = cells[index] {
+        if cell.rootView.item.id != item.id || cell.rootView.selected != selected {
+          cell.rootView = ShelfCellView(item: item, index: index, selected: selected)
+        }
         if cell.frame != rect { cell.frame = rect }
       } else {
-        cells[index]?.removeFromSuperview()
         let cell = ShelfCell(rootView: ShelfCellView(item: item, index: index, selected: selected))
         cell.sizingOptions = []
         cell.frame = rect
@@ -179,6 +194,7 @@ private struct ShelfCellView: View {
 
   var body: some View {
     ShelfCard(item: item, selected: selected, index: index)
+      .id(item.id)
       .contextMenu {
         Button("Paste") { app.popup.acceptShelfItem(item) }
         Button("Paste as Plain Text") { app.popup.acceptShelfItem(item, flags: .shift) }

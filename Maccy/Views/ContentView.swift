@@ -110,7 +110,6 @@ struct CompactHistoryView: View {
 private struct ShelfView: View {
   @State private var app = AppState.shared
   @Default(.shelfCardWidth) private var cardWidth
-  @FocusState private var searchFocused: Bool
   @State private var canPaste = Accessibility.allowed
   @State private var initialDragHeight: CGFloat?
 
@@ -146,11 +145,7 @@ private struct ShelfView: View {
     .overlay(alignment: .top) { Rectangle().fill(.white.opacity(0.2)).frame(height: 1) }
     .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { note in
       guard note.object as? NSWindow === panel else { return }
-      canPaste = Accessibility.allowed
-    }
-    .onReceive(NotificationCenter.default.publisher(for: .focusShelfSearch)) { note in
-      guard note.object as? NSWindow === panel else { return }
-      searchFocused = true
+      canPaste = Accessibility.allowsPaste(into: app.popup.shelfTarget)
     }
     .onChange(of: clips.map(\.id), initial: true) { _, ids in
       if ids.isEmpty { panel?.closeShelfPreview() }
@@ -166,7 +161,7 @@ private struct ShelfView: View {
         if !canPaste {
           Button("Enable auto-paste…") {
             panel?.dismissForPaste()
-            canPaste = Accessibility.check()
+            Accessibility.showPasteSettings(for: app.popup.shelfTarget)
           }
           .buttonStyle(.borderedProminent)
           .help("Allow Maccy Extended to send ⌘V. You can also press ⌘V yourself after choosing a clip.")
@@ -187,7 +182,7 @@ private struct ShelfView: View {
 
       HStack(spacing: 8) {
         if app.popup.shelfSearching {
-          searchField.onAppear { searchFocused = true }
+          searchField
         } else {
           Button {
             panel?.focusShelfSearch()
@@ -250,16 +245,14 @@ private struct ShelfView: View {
   private var searchField: some View {
     HStack(spacing: 7) {
       Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-      TextField("Search clipboard", text: $app.history.searchQuery)
-        .textFieldStyle(.plain)
-        .focused($searchFocused)
-        .accessibilityIdentifier("shelf-search")
+      ShelfSearchField(query: $app.history.searchQuery)
+        .frame(height: 21)
       if app.history.searchQuery.isEmpty {
         Text("⌘F").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
       } else {
         Button {
           app.history.searchQuery = ""
-          searchFocused = true
+          panel?.focusShelfSearch()
         } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
           .buttonStyle(.plain)
           .accessibilityLabel("Clear search")
@@ -289,7 +282,7 @@ private struct ShelfView: View {
       }
       Button("Allow automatic paste…") {
         panel?.dismissForPaste()
-        canPaste = Accessibility.check()
+        Accessibility.showPasteSettings(for: app.popup.shelfTarget)
       }
       Divider()
       Button("Quit Maccy Extended") { app.quit() }
@@ -300,5 +293,59 @@ private struct ShelfView: View {
     .menuIndicator(.hidden)
     .fixedSize()
     .accessibilityLabel("Clipboard options")
+  }
+}
+
+/// A native field editor keeps the insertion point after the first character
+/// typed while the search UI was still collapsed.
+private struct ShelfSearchField: NSViewRepresentable {
+  @Binding var query: String
+
+  func makeNSView(context: Context) -> Field {
+    let field = Field()
+    field.isBordered = false
+    field.drawsBackground = false
+    field.focusRingType = .none
+    field.font = .systemFont(ofSize: 14)
+    field.placeholderString = "Search clipboard"
+    field.cell?.usesSingleLineMode = true
+    field.setAccessibilityIdentifier("shelf-search")
+    field.delegate = context.coordinator
+    field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    return field
+  }
+
+  func makeCoordinator() -> Coordinator { Coordinator(query: $query) }
+
+  func updateNSView(_ field: Field, context: Context) {
+    if field.stringValue != query { field.stringValue = query }
+  }
+
+  final class Coordinator: NSObject, NSTextFieldDelegate {
+    let query: Binding<String>
+
+    init(query: Binding<String>) { self.query = query }
+
+    func controlTextDidChange(_ notification: Notification) {
+      guard let field = notification.object as? NSTextField else { return }
+      query.wrappedValue = field.stringValue
+    }
+  }
+
+  final class Field: NSTextField {
+    override func viewDidMoveToWindow() {
+      super.viewDidMoveToWindow()
+      NotificationCenter.default.removeObserver(self, name: .focusShelfSearch, object: nil)
+      guard let window else { return }
+      NotificationCenter.default.addObserver(
+        self, selector: #selector(focus), name: .focusShelfSearch, object: window
+      )
+      DispatchQueue.main.async { [weak self] in self?.focus() }
+    }
+
+    @objc func focus() {
+      guard let window, window.isKeyWindow, window.makeFirstResponder(self) else { return }
+      currentEditor()?.selectedRange = NSRange(location: stringValue.utf16.count, length: 0)
+    }
   }
 }

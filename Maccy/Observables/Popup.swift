@@ -50,7 +50,7 @@ class Popup {
   }
 
   private var eventsMonitor: Any?
-  @ObservationIgnored private var shelfTarget: NSRunningApplication?
+  @ObservationIgnored private(set) var shelfTarget: NSRunningApplication?
 
   private var state: PopupState = .toggle
 
