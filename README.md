@@ -55,13 +55,23 @@ In **Settings → General → Paste format**, choose **Original** (default) or *
 
 ## Build or update locally
 
-With Xcode installed, run this from the repository root.
+Install Xcode and create an **Apple Development** certificate in Xcode if you don't have one. From the repository root, check which certificate the installer will use. This check doesn't sign, build or launch anything.
+
+```sh
+./build-local.sh --check-signing
+```
+
+For the first signed build, the installer can select a single valid Apple Development certificate automatically. If you have several, run `security find-identity -v -p codesigning` and put the **40-character fingerprint** of the one you want in `~/Downloads/MaccyExtended/Signing.local`. This local file is ignored by Git. Keep your private key in Keychain.
+
+To build and install, run the following command.
 
 ```sh
 ./build-local.sh
 ```
 
-The script updates `~/Downloads/MaccyExtended/Maccy Extended.app` in place, launches it and checks that exactly one instance is running from that path. Use this same app for subsequent launches. macOS may ask you to grant paste access again after a rebuild.
+The script updates `~/Downloads/MaccyExtended/Maccy Extended.app` in place, launches it and checks that exactly one instance is running from that path. Use this script for updates. The first switch from ad hoc signing may prompt you to grant paste access again.
+
+Later builds reuse the installed app's signing certificate. Before quitting the running app, the installer verifies that the update satisfies the previous version's [designated requirement](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements). If the certificate is missing, the installer stops without falling back to ad hoc signing. To try a renewed certificate, run `MACCY_SIGNING_IDENTITY=<fingerprint> ./build-local.sh` with its actual fingerprint. The update must still pass the same verification.
 
 Run the isolated shortcut and formatting tests without starting the app.
 
