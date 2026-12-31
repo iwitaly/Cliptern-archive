@@ -287,7 +287,8 @@ extension SharedStateTests {
 
     @Test("Pins without a free key get no shortcuts")
     func noShortcutsForPinWithoutKey() {
-      let clip = historyItem("pin shortcut")
+      // This only tests the decorator. A pending insert can survive the next test's bulk delete.
+      let clip = HistoryItem()
       let card = HistoryItemDecorator(clip)
       clip.pin = ""
       #expect(card.pinShortcut == nil)
@@ -316,19 +317,22 @@ extension SharedStateTests {
       #expect(history.pinnedItems.suffix(2) == [first, second])
       #expect(history.unpinnedItems.isEmpty)
 
-      for index in 0...Defaults[.size] {
+      let limit = Defaults[.size]
+      for index in 0...limit {
         history.add(historyItem("unpinned \(index)"))
       }
 
-      let expectedCount = supportedPins.count + 2
-      #expect(history.pinnedItems.count == expectedCount)
-      try assertStorageCounts(
-        items: expectedCount + Defaults[.size],
-        contents: expectedCount + Defaults[.size]
-      )
+      let expectedPins = supportedPins.count + 2
+      let expectedTotal = expectedPins + limit
+      #expect(history.pinnedItems.count == expectedPins)
+      #expect(history.unpinnedItems.count == limit)
+      #expect(!history.unpinnedItems.contains { $0.title == "unpinned 0" })
+      try assertStorageCounts(items: expectedTotal, contents: expectedTotal)
 
       try await history.load()
-      #expect(history.pinnedItems.count == expectedCount)
+      #expect(history.pinnedItems.count == expectedPins)
+      #expect(history.unpinnedItems.count == limit)
+      try assertStorageCounts(items: expectedTotal, contents: expectedTotal)
       #expect(
         Set(history.pinnedItems.filter { $0.item.pin == "" }.map(\.title)) ==
         ["first without shortcut", "second without shortcut"]
