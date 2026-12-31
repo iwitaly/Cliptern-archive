@@ -85,6 +85,7 @@ class HistoryItem {
   var contents: [HistoryItemContent] = []
 
   @Transient private var cachedDecodedImage: NSImage?
+  @Transient private(set) var pendingRecognition: Task<String?, Never>?
 
   init(contents: [HistoryItemContent] = []) {
     self.firstCopiedAt = firstCopiedAt
@@ -102,18 +103,31 @@ class HistoryItem {
       }
   }
 
+  /// The task owns only the image input. A replacement or an undo can use
+  /// the same result even if the previous SwiftData object has been deleted.
   @MainActor
-  func generateTitle() -> String {
+  func followRecognition(_ request: Task<String?, Never>) {
+    pendingRecognition = request
+    let wasInserted = modelContext != nil
+    Task { [weak self] in
+      let text = await request.value
+      guard let self, self.pendingRecognition == request else { return }
+      self.pendingRecognition = nil
+      guard !wasInserted || self.modelContext != nil, !self.isDeleted,
+            let text, self.title.isEmpty else { return }
+      self.title = text
+    }
+  }
+
+  @MainActor
+  func generateTitle(recognizeImages: Bool = true) -> String {
     let pasteboardImageData = contentData(Self.imageTypes)
     let universalClipboardImageURL = universalClipboardImage ? fileURLs.first : nil
     guard pasteboardImageData == nil && universalClipboardImageURL == nil else {
-      Task {
-        if let recognizedText = await Self.recognizeText(
-          imageData: pasteboardImageData,
-          fileURL: universalClipboardImageURL
-        ) {
-          self.title = recognizedText
-        }
+      if recognizeImages && pendingRecognition == nil {
+        followRecognition(Task {
+          await Self.recognizeText(imageData: pasteboardImageData, fileURL: universalClipboardImageURL)
+        })
       }
       return ""
     }

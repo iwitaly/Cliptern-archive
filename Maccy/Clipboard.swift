@@ -385,8 +385,8 @@ class Clipboard {
     } else {
       historyItem.application = sourceAppBundle
     }
-    historyItem.title = historyItem.generateTitle()
-
+    // History resolves duplicates before scheduling image recognition.
+    historyItem.title = historyItem.generateTitle(recognizeImages: false)
     onNewCopyHooks.forEach({ $0(historyItem) })
   }
 

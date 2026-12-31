@@ -51,6 +51,7 @@ private struct ShelfPreview: View {
   let item: HistoryItemDecorator
   let index: Int?
   let expanded: Bool
+  private let renderer = ShelfRenderer.shared
 
   @State private var artwork: ShelfThumbnail?
   @State private var finished = false
@@ -89,7 +90,7 @@ private struct ShelfPreview: View {
         styledText = Self.formatted(rtf, expanded: expanded)
       }
       if let input = summary.artworkSource {
-        let thumbnail = await ShelfRenderer.shared.image(
+        let thumbnail = await renderer.image(
           for: item.id, input: input, maximum: expanded ? 2_048 : 640
         )
         guard !Task.isCancelled else { return }
@@ -441,7 +442,14 @@ nonisolated struct ShelfThumbnail: Sendable {
 }
 
 actor ShelfRenderer {
-  static let shared = ShelfRenderer()
+  // Capture the renderer when each view is created. Retiring the entire cache
+  // means a late decode from the old panel cannot refill the next session.
+  @MainActor private(set) static var shared = ShelfRenderer()
+
+  @MainActor static func endSession() {
+    shared = ShelfRenderer()
+  }
+
   private let cache = NSCache<NSString, Entry>()
 
   private nonisolated final class Entry {
@@ -449,7 +457,10 @@ actor ShelfRenderer {
     init(_ value: ShelfThumbnail) { self.value = value }
   }
 
-  init() { cache.totalCostLimit = 48 * 1024 * 1024 }
+  init() {
+    cache.totalCostLimit = 32 * 1024 * 1024
+    cache.countLimit = 64
+  }
 
   func image(for id: UUID, input: ShelfSource, maximum: Int) -> ShelfThumbnail? {
     let key = "\(id)-\(maximum)" as NSString
@@ -468,7 +479,7 @@ actor ShelfRenderer {
             values.isUbiquitousItem != true || values.ubiquitousItemDownloadingStatus != .notDownloaded
       else { return nil }
       if pdf {
-        guard let image = renderPDF(url, maximum: maximum) else { return nil }
+        guard let image = renderPDF(url, maximum: maximum), !Task.isCancelled else { return nil }
         cache.setObject(Entry(image), forKey: key, cost: image.image.bytesPerRow * image.image.height)
         return image
       }

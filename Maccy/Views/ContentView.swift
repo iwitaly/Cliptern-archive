@@ -6,7 +6,9 @@ struct ContentView: View {
   @State private var app = AppState.shared
   @Default(.shelfPastePlain) private var pastePlain
   @Default(.shelfCardWidth) private var cardWidth
-  @State private var canPaste = Accessibility.allowed
+  // The target is known before the first frame, even if the freshly mounted
+  // view hasn't subscribed to didBecomeKey yet.
+  @State private var canPaste = Accessibility.allowsPaste(into: AppState.shared.popup.shelfTarget)
   @State private var initialDragHeight: CGFloat?
 
   private var items: [HistoryItemDecorator] { app.history.items.toArray() }

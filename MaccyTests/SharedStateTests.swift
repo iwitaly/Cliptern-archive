@@ -19,6 +19,45 @@ extension SharedStateTests {
       }
     }
 
+    @Test("A hidden shelf drops its hosts and thumbnails, including after an interrupted close")
+    func shelfPresentationLifetime() async throws {
+      try #require(AppDelegate.isTesting && History.isRunningUnitTests)
+      try #require(Clipboard.shared.pasteboard.name != .general)
+      let panel = try #require(AppState.shared.appDelegate?.panel)
+      defer { panel.dismissForPaste() }
+      panel.open()
+      let host = try #require(panel.contentView)
+      let renderer = ShelfRenderer.shared
+      panel.close()
+      // Reduce Motion can finish the close synchronously.
+      let reversing = panel.contentView != nil
+      panel.open()
+      try #require(panel.isPresented)
+      if reversing {
+        #expect(panel.contentView === host)
+        #expect(ShelfRenderer.shared === renderer)
+      }
+      let currentHost = try #require(panel.contentView)
+      let currentRenderer = ShelfRenderer.shared
+      panel.dismissForPaste()
+      #expect(panel.contentView == nil)
+      #expect(currentHost.window == nil)
+      #expect(ShelfRenderer.shared !== currentRenderer)
+
+      panel.open()
+      let reopened = try #require(panel.contentView)
+      #expect(reopened !== currentHost)
+      let nextRenderer = ShelfRenderer.shared
+      panel.close()
+      let deadline = ContinuousClock.now + .seconds(2)
+      while panel.contentView != nil && ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(20))
+      }
+      #expect(panel.contentView == nil)
+      #expect(reopened.window == nil)
+      #expect(ShelfRenderer.shared !== nextRenderer)
+    }
+
     @Test("Backspace and ⌘Z act once per press while browsing and leave text editing to AppKit")
     func deleteShelfSelection() throws {
       try #require(AppDelegate.isTesting && History.isRunningUnitTests)
@@ -198,9 +237,14 @@ extension SharedStateTests {
       let document = try #require(scroller.documentView)
       #expect(scroller.contentView.bounds.minX > 0)
       #expect(scroller.contentView.bounds.maxX == document.frame.maxX)
+      #expect(!document.subviews.isEmpty)
       #expect(document.subviews.count < items.count)
       scroller.update(items: items, selected: items.first?.id, cardWidth: 240)
       #expect(scroller.contentView.bounds.minX == 0)
+      ShelfScroller.dismantleNSView(scroller, coordinator: ())
+      #expect(document.subviews.isEmpty)
+      scroller.reflectScrolledClipView(scroller.contentView)
+      #expect(document.subviews.isEmpty)
       try press(kVK_Space, " ")
       #expect(panel.isShelfPreviewVisible)
       try press(kVK_Escape, "\u{1B}")
@@ -211,6 +255,7 @@ extension SharedStateTests {
       #expect(app.navigator.leadHistoryItem?.title == text)
       try press(kVK_Return, "\r", flags: plain ? .shift : [])
       #expect(!panel.isPresented)
+      #expect(panel.contentView == nil)
       #expect(board.string(forType: .string) == text)
       #expect(board.string(forType: .source) == "com.apple.TextEdit")
       #expect(board.data(forType: .rtf) == (plain ? nil : data))

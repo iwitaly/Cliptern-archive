@@ -4,7 +4,7 @@
   <p><strong>适用于 macOS 的免费开源剪贴板管理器</strong><br>
   按 <kbd>⇧⌘V</kbd>，在屏幕底部浏览复制过的内容。</p>
   <p>
-    <a href="https://github.com/iwitaly/Cliptern/releases/download/v3.1.2/Cliptern-3.1.2.dmg"><strong>下载 Mac 版</strong></a> ·
+    <a href="https://github.com/iwitaly/Cliptern/releases/download/v3.1.3/Cliptern-3.1.3.dmg"><strong>下载 Mac 版</strong></a> ·
     <a href="#安装">Homebrew</a> ·
     <a href="https://github.com/iwitaly/Cliptern/releases">版本记录</a> ·
     <a href="README.md">English</a>
@@ -30,7 +30,7 @@ brew install --cask iwitaly/tap/cliptern
 
 **磁盘映像**
 
-[下载 Cliptern 3.1.2](https://github.com/iwitaly/Cliptern/releases/download/v3.1.2/Cliptern-3.1.2.dmg)，打开 DMG，将 **Cliptern** 拖到「应用程序」文件夹，然后推出磁盘映像。
+[下载 Cliptern 3.1.3](https://github.com/iwitaly/Cliptern/releases/download/v3.1.3/Cliptern-3.1.3.dmg)，打开 DMG，将 **Cliptern** 拖到「应用程序」文件夹，然后推出磁盘映像。
 
 > [!IMPORTANT]
 > 公开版本采用临时签名（ad hoc），未经 Apple 公证。macOS 可能会阻止首次启动。如果你之前使用个人证书签名的 Maccy Extended，请[原地更新](docs/BUILDING.md)，以保留签名身份并避免重复安装。
@@ -38,13 +38,13 @@ brew install --cask iwitaly/tap/cliptern
 <details>
 <summary>校验下载文件和更新应用</summary>
 
-将 [SHA-256 校验文件](https://github.com/iwitaly/Cliptern/releases/download/v3.1.2/Cliptern-3.1.2.dmg.sha256) 与 DMG 放在同一文件夹中，在该目录运行以下命令。
+将 [SHA-256 校验文件](https://github.com/iwitaly/Cliptern/releases/download/v3.1.3/Cliptern-3.1.3.dmg.sha256) 与 DMG 放在同一文件夹中，在该目录运行以下命令。
 
 ```sh
-shasum -a 256 -c Cliptern-3.1.2.dmg.sha256
+shasum -a 256 -c Cliptern-3.1.3.dmg.sha256
 ```
 
-如果看到 `Cliptern-3.1.2.dmg: OK`，说明文件与发布的校验值一致。若系统阻止打开应用，请仅在信任来源时前往「系统设置 → 隐私与安全性」允许打开。
+如果看到 `Cliptern-3.1.3.dmg: OK`，说明文件与发布的校验值一致。若系统阻止打开应用，请仅在信任来源时前往「系统设置 → 隐私与安全性」允许打开。
 
 用 Homebrew 安装的用户可运行 `brew upgrade --cask iwitaly/tap/cliptern` 更新。手动安装的用户可退出 Cliptern，下载[最新版本](https://github.com/iwitaly/Cliptern/releases/latest)，替换「应用程序」中的旧版本。
 

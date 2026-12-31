@@ -15,6 +15,10 @@ struct ShelfScroller: NSViewRepresentable {
   func updateNSView(_ scroll: ShelfScrollView, context: Context) {
     scroll.update(items: items, selected: selected, cardWidth: cardWidth)
   }
+
+  static func dismantleNSView(_ scroll: ShelfScrollView, coordinator: ()) {
+    scroll.discardContent()
+  }
 }
 
 final class ShelfScrollView: NSScrollView {
@@ -67,11 +71,22 @@ final class ShelfScrollView: NSScrollView {
     }
   }
 
+  fileprivate func discardContent() {
+    // AppKit can retain a scroll view past the lifetime of its SwiftUI host.
+    items.removeAll()
+    selectedIndex = nil
+    removeCells()
+  }
+
+  private func removeCells() {
+    cells.values.forEach { $0.removeFromSuperview() }
+    cells.removeAll(keepingCapacity: true)
+  }
+
   @objc private func revealSelection() {
     // Recreate hosts laid out in an offscreen panel. AppKit can otherwise
     // retain an empty, clipped first layer until it scrolls out and back in.
-    cells.values.forEach { $0.removeFromSuperview() }
-    cells.removeAll(keepingCapacity: true)
+    removeCells()
     refreshLayout(reveal: true)
     DispatchQueue.main.async { [weak self] in
       guard let self, window?.isVisible == true else { return }

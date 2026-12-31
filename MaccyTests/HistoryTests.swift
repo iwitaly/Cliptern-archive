@@ -195,6 +195,87 @@ extension SharedStateTests {
       #expect(Set(history.items[0].item.contents) == Set(firstContents))
     }
 
+    @Test("Only the latest copy of a duplicate accepts a modification marker")
+    func duplicateSessionVersions() throws {
+      let clipboard = Clipboard.shared
+      let initial = clipboard.changeCount
+      defer { clipboard.changeCount = initial }
+      func edit(_ value: String, version: Int) -> HistoryItem {
+        let item = historyItem(value)
+        item.contents.append(HistoryItemContent(
+          type: NSPasteboard.PasteboardType.modified.rawValue,
+          value: Data(String(version).utf8)
+        ))
+        return item
+      }
+
+      let original = history.add(historyItem("same"))
+      original.item.title = "Custom title"
+      for _ in 1...5 {
+        clipboard.changeCount += 1
+        history.add(historyItem("same"))
+      }
+      let latest = clipboard.changeCount
+      clipboard.changeCount += 1
+      let unrelated = history.add(edit("stale edit", version: initial))
+      #expect(unrelated.item.numberOfCopies == 1)
+      #expect(unrelated.title == "stale edit")
+      clipboard.changeCount += 1
+      let updated = history.add(edit("current edit", version: latest))
+      #expect(updated.item.numberOfCopies == 7)
+      #expect(updated.title == "Custom title")
+      #expect(updated.item.text == "current edit")
+      #expect(history.items.count == 2)
+      try assertStorageCounts(items: 2, contents: 4)
+    }
+
+    @Test("An image recopy and undo share the same in-flight recognition result")
+    func duplicateImageRecognition() async throws {
+      let image = imageItem()
+      // MainActor stays synchronous through the recopy and deletion. No
+      // timing assumptions about Vision or access to the real pasteboard.
+      let request = Task<String?, Never> { "Screenshot text" }
+      image.followRecognition(request)
+      history.add(image)
+      let replay = imageItem()
+      replay.contents.append(HistoryItemContent(type: NSPasteboard.PasteboardType.fromMaccy.rawValue, value: Data()))
+      let replacement = history.add(replay)
+      #expect(replacement.item.pendingRecognition == request)
+      #expect(replacement.item.numberOfCopies == 2)
+      try #require(history.deleteFromShelf([replacement]))
+      _ = await request.value
+      let restored = try #require(history.undoDeletion().first)
+      #expect(restored.item.pendingRecognition == request)
+      let deadline = ContinuousClock.now + .seconds(2)
+      while restored.item.pendingRecognition != nil && ContinuousClock.now < deadline {
+        await Task.yield()
+      }
+      #expect(restored.item.title == "Screenshot text")
+      let copiedAgain = history.add(imageItem())
+      #expect(copiedAgain.item.pendingRecognition == nil)
+      #expect(copiedAgain.title == "Screenshot text")
+      try assertStorageCounts(items: 1, contents: 1)
+    }
+
+    @Test("Late recognition preserves a renamed image and completed empty results are reused")
+    func duplicateImageTitles() async {
+      let image = imageItem()
+      image.followRecognition(Task { "Recognized text" })
+      history.add(image)
+      let replacement = history.add(imageItem())
+      replacement.item.title = "My screenshot"
+      let deadline = ContinuousClock.now + .seconds(2)
+      while replacement.item.pendingRecognition != nil && ContinuousClock.now < deadline {
+        await Task.yield()
+      }
+      #expect(replacement.item.pendingRecognition == nil)
+      #expect(replacement.item.title == "My screenshot")
+      replacement.item.title = ""
+      let blank = history.add(imageItem())
+      #expect(blank.item.pendingRecognition == nil)
+      #expect(blank.title.isEmpty)
+    }
+
     @Test("Modified after copying")
     func modifiedAfterCopying() {
       history.add(historyItem("foo"))
@@ -655,6 +736,15 @@ extension SharedStateTests {
         )) == orphaned,
         sourceLocation: sourceLocation
       )
+    }
+
+    private func imageItem() -> HistoryItem {
+      let item = HistoryItem()
+      Storage.shared.context.insert(item)
+      item.contents = [
+        HistoryItemContent(type: NSPasteboard.PasteboardType.png.rawValue, value: Data([1, 2, 3]))
+      ]
+      return item
     }
 
     private func historyItem(_ value: String, persisted: Bool = true) -> HistoryItem {

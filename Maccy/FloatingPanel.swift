@@ -4,11 +4,13 @@ import SwiftUI
 /// A nonactivating panel keeps the document that receives the paste frontmost.
 final class FloatingPanel<Content: View>: NSPanel {
   private(set) var isPresented = false
+  private let makeContent: @MainActor () -> Content
   private var inspector: ShelfPreviewPanel?
   private var pendingClose: UUID?
   var isShelfPreviewVisible: Bool { inspector?.isVisible == true }
 
-  init(view: () -> Content) {
+  init(view: @escaping @MainActor () -> Content) {
+    makeContent = view
     super.init(
       contentRect: Self.shelfFrame(on: NSScreen.main?.frame ?? .zero, height: Defaults[.shelfHeight]),
       styleMask: [.nonactivatingPanel, .closable, .fullSizeContentView],
@@ -34,7 +36,13 @@ final class FloatingPanel<Content: View>: NSPanel {
     standardWindowButton(.miniaturizeButton)?.isHidden = true
     standardWindowButton(.zoomButton)?.isHidden = true
 
-    let host = NSHostingView(rootView: view().ignoresSafeArea())
+    contentView = nil
+  }
+
+  // Keep the panel itself reusable, but don't subscribe to clipboard changes
+  // or run SwiftUI's relative date updates while it is hidden.
+  private func mountShelf() {
+    let host = NSHostingView(rootView: makeContent().ignoresSafeArea())
     host.sizingOptions = []
     contentView = host
     for view in [contentView, contentView?.superview].compactMap({ $0 }) {
@@ -59,6 +67,7 @@ final class FloatingPanel<Content: View>: NSPanel {
     AppState.shared.popup.prepareShelf()
     setFrame(Self.shelfFrame(on: display.frame, height: Defaults[.shelfHeight]), display: false)
     isPresented = true
+    if contentView == nil { mountShelf() }
     contentView?.layoutSubtreeIfNeeded()
     animateShelf(entering: true)
     orderFrontRegardless()
@@ -125,6 +134,10 @@ final class FloatingPanel<Content: View>: NSPanel {
     closeShelfPreview()
     super.close()
     contentView?.layer?.removeAnimation(forKey: "shelfSlide")
+    // Only tear down after the exit animation completes, or immediately on paste.
+    // Reversing an in-flight close keeps both the hosts and their thumbnails.
+    contentView = nil
+    ShelfRenderer.endSession()
     AppState.shared.popup.resetShelf()
     AppState.shared.isEditingItem = false
   }
@@ -171,6 +184,7 @@ extension FloatingPanel {
     guard let inspector else { return }
     if inspector.parent === self { removeChildWindow(inspector) }
     inspector.orderOut(nil)
+    inspector.contentView = nil
     self.inspector = nil
   }
 }

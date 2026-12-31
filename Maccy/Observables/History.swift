@@ -237,28 +237,40 @@ final class History { // swiftlint:disable:this type_body_length
     }
 
     var replacedPinnedItem: HistoryItemDecorator?
-    if let existingHistoryItem = findSimilarItem(item) {
-      if isModified(item) == nil {
+    let modified = item.modified.flatMap { sessionLog[$0] }
+    let duplicate = firstStoredItem { $0.item != item && $0.item.supersedes(item) }
+    if let existingDecorator = duplicate ?? modified.flatMap({ model in firstStoredItem { $0.item === model } }) {
+      let existingHistoryItem = existingDecorator.item
+      if modified == nil {
         transferContents(from: existingHistoryItem, to: item)
       }
       item.firstCopiedAt = existingHistoryItem.firstCopiedAt
       item.numberOfCopies += existingHistoryItem.numberOfCopies
       item.pin = existingHistoryItem.pin
       item.title = existingHistoryItem.title
+      if duplicate != nil, let request = existingHistoryItem.pendingRecognition {
+        item.followRecognition(request)
+      } else if duplicate == nil, item.title.isEmpty {
+        // A modified image has different pixels from the original.
+        item.title = item.generateTitle()
+      }
       // A new external copy updates the source. Replaying a clip should never
       // attribute it to its destination. transferContents may replace the marker.
       item.application = source ?? existingHistoryItem.application ?? item.application
       logger.info("Removing duplicate history item")
-      if let existingDecorator = firstStoredItem(where: { $0.item == existingHistoryItem }) {
-        allUnpinnedItems.removeAll { $0 == existingDecorator }
-        if existingDecorator.isPinned {
-          replacedPinnedItem = existingDecorator
-        }
+      allUnpinnedItems.removeAll { $0 == existingDecorator }
+      filteredPinnedItems.removeAll { $0 == existingDecorator }
+      filteredUnpinnedItems.removeAll { $0 == existingDecorator }
+      if existingDecorator.isPinned {
+        replacedPinnedItem = existingDecorator
       }
+      // Only the latest change count can identify the live replacement.
+      sessionLog.removeValues { $0 === existingHistoryItem }
       deleteFromStorage(existingHistoryItem)
     } else {
-      Task {
-        Notifier.notify(body: item.title, sound: .write)
+      if item.title.isEmpty { item.title = item.generateTitle() }
+      Task { [title = item.title] in
+        Notifier.notify(body: title, sound: .write)
       }
     }
 
@@ -419,23 +431,6 @@ final class History { // swiftlint:disable:this type_body_length
     }
   }
 
-  @MainActor
-  private func findSimilarItem(_ item: HistoryItem) -> HistoryItem? {
-    if let duplicate = firstStoredItem(where: { $0.item != item && $0.item.supersedes(item) }) {
-      return duplicate.item
-    }
-
-    return isModified(item)
-  }
-
-  private func isModified(_ item: HistoryItem) -> HistoryItem? {
-    if let modified = item.modified, sessionLog.keys.contains(modified) {
-      return sessionLog[modified]
-    }
-
-    return nil
-  }
-
   private func updateSearchResults() {
     filteredPinnedItems = search.search(string: searchQuery, within: allPinnedItems).map(\.object)
     filteredUnpinnedItems = search.search(string: searchQuery, within: allUnpinnedItems).map(\.object)
@@ -479,6 +474,7 @@ extension History {
     let index: Int
     let contents: [(type: String, value: Data?)]
     let title: String
+    let pendingRecognition: Task<String?, Never>?
     let application: String?
     let firstCopiedAt: Date
     let lastCopiedAt: Date
@@ -491,6 +487,7 @@ extension History {
       self.index = index
       contents = item.contents.map { ($0.type, $0.value) }
       title = item.title
+      pendingRecognition = item.pendingRecognition
       application = item.application
       firstCopiedAt = item.firstCopiedAt
       lastCopiedAt = item.lastCopiedAt
@@ -504,6 +501,7 @@ extension History {
       context.insert(item)
       item.contents = contents.map { HistoryItemContent(type: $0.type, value: $0.value) }
       item.title = title
+      if let pendingRecognition { item.followRecognition(pendingRecognition) }
       item.application = application
       item.firstCopiedAt = firstCopiedAt
       item.lastCopiedAt = lastCopiedAt
