@@ -27,7 +27,8 @@ version=$(plutil -extract CFBundleShortVersionString raw "$plist")
 codesign --verify --deep --strict "$app"
 signing="$(codesign -dv --verbose=2 "$app" 2>&1)"
 grep -qx 'Signature=adhoc' <<<"$signing"
-lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/Cliptern"
+arches=$(lipo -archs "$app/Contents/MacOS/Cliptern")
+[[ "$arches" == "x86_64 arm64" || "$arches" == "arm64 x86_64" ]]
 
 name="Cliptern-$version.dmg"
 mkdir "$work/stage" "$mount"
