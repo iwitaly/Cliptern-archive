@@ -1,14 +1,31 @@
-# Maccy Extended v3.1.0
+<img src="Maccy/Assets.xcassets/AppIcon.appiconset/AppIcon%20(Big%20Sur)-256w.png" width="112" alt="Cliptern">
+
+# Cliptern
 
 A local clipboard manager for macOS 14 and later, built on [Maccy](https://github.com/p0deje/Maccy). Browse your history on a shelf across the bottom of the active display. Each card shows a preview and the source app when available.
 
+## Install
+
+Choose one installation method for macOS 14 or later on Apple silicon or Intel.
+
+- **Disk image** — [Download Cliptern 3.1.1](https://github.com/iwitaly/MaccyExtended/releases/download/v3.1.1/Cliptern-3.1.1.dmg), open the image and drag **Cliptern** to **Applications**. Eject the disk image.
+- **Homebrew** — Install the same app from the [Cliptern tap](https://github.com/iwitaly/homebrew-tap).
+
+```sh
+brew install --cask iwitaly/tap/cliptern
+```
+
+The public build uses an ad hoc signature and has not been notarized by Apple. macOS may block first launch. Verify the SHA-256 against the [release](https://github.com/iwitaly/MaccyExtended/releases/tag/v3.1.1) before deciding whether to allow the app in **System Settings → Privacy & Security**.
+
+If you use a personal Apple Development build of Maccy Extended, use [the local updater](#build-or-update-locally) to keep your signing identity and avoid a second installation. Cliptern uses the same local data store and preferences.
+
 ## Get started
 
-1. Open `~/Downloads/MaccyExtended/Maccy Extended.app` once. It stays in the menu bar. Enable **Launch at login** in **Settings → General** to start it automatically.
+1. Open **Cliptern** from Applications once. It stays in the menu bar. Enable **Launch at login** in **Settings → General** to start it automatically.
 2. Copy a few items. Put the cursor where you want to paste and press **⌘⇧V**. If another app uses this shortcut, change it there or set a different shortcut in **Settings → General**.
 3. Select a card and press **Return**. By default, **Shift-Return** pastes plain text.
 
-If the clip is copied but the destination stays empty, press **⌘V** to paste manually. To enable automatic paste, open the shelf from the destination app and choose **Enable auto-paste…**. On macOS 27.3 or later, check **System Settings → Privacy & Security → System & App Protection Override** and allow Maccy Extended to control only the destination apps you trust. On earlier versions, check **Privacy & Security → Accessibility**.
+If the clip is copied but the destination stays empty, press **⌘V** to paste manually. To enable automatic paste, open the shelf from the destination app and choose **Enable auto-paste…**. On macOS 27.3 or later, check **System Settings → Privacy & Security → System & App Protection Override** and allow Cliptern to control only the destination apps you trust. On earlier versions, check **Privacy & Security → Accessibility**.
 
 ## Shelf shortcuts
 
@@ -19,6 +36,7 @@ If the clip is copied but the destination stays empty, press **⌘V** to paste m
 | **⌘↑ / ⌘↓** | Jump to the first or last clip |
 | **Shift + arrow** or **Shift-click** | Extend or shrink a range |
 | **⌘-click** | Select individual cards or remove them from a group |
+| **⌫ Backspace** | Delete the selected clips once per press. In search and text fields, edit text instead. |
 | **Space** | Toggle a large preview |
 | **⌘F** or start typing | Search history |
 | **Return** | Paste the selection in the default format |
@@ -78,7 +96,7 @@ To build and install, run the following command.
 ./build-local.sh
 ```
 
-The script updates `~/Downloads/MaccyExtended/Maccy Extended.app` in place, launches it and checks that exactly one instance is running from that path. Use this script for updates. The first switch from ad hoc signing may prompt you to grant paste access again.
+The script migrates `Maccy Extended.app` to `~/Downloads/MaccyExtended/Cliptern.app` in place, launches it and checks that exactly one instance is running from that path. Use this script for updates. The first switch from ad hoc signing may prompt you to grant paste access again.
 
 Later builds reuse the installed app's signing certificate. Before quitting the running app, the installer verifies that the update satisfies the previous version's [designated requirement](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements). If the certificate is missing, the installer stops without falling back to ad hoc signing. To try a renewed certificate, run `MACCY_SIGNING_IDENTITY=<fingerprint> ./build-local.sh` with its actual fingerprint. The update must still pass the same verification.
 
@@ -88,6 +106,10 @@ Run the isolated shortcut and formatting tests without starting the app.
 swiftc Maccy/ShelfCommands.swift Tests/ShelfCommandsTests.swift -o /tmp/test-shelf
 /tmp/test-shelf
 ```
+
+## Package a release
+
+Run `scripts/package-dmg.sh` on a Mac with Xcode 27.3 or later, or run **Test and package Cliptern** manually in GitHub Actions. The script builds a universal app without using your personal signing identity, creates the disk image, verifies the mounted app and writes a SHA-256 file alongside it in `artifacts/`.
 
 ## License
 

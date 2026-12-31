@@ -44,12 +44,15 @@ class AppState: Sendable {
   @MainActor
   func deleteSelection() {
     guard let leadItem = navigator.leadHistoryItem else { return }
-    let nextUnselectedItem = history.items.nearest(to: leadItem) { !$0.isSelected }
+    // Filters can change before the view has reconciled its selection.
+    let visible = history.items
+    let selected = navigator.selection.items
+    let visibleIDs = Set(visible.map(\.id))
+    guard selected.allSatisfy({ visibleIDs.contains($0.id) }) else { return }
+    let nextUnselectedItem = visible.nearest(to: leadItem) { !$0.isSelected }
 
     withTransaction(Transaction()) {
-      navigator.selection.forEach { _, item in
-        history.delete(item)
-      }
+      for item in selected { history.delete(item) }
       navigator.select(item: nextUnselectedItem)
     }
   }

@@ -14,7 +14,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     statusItem.button?.image = Defaults[.menuIcon].image
     statusItem.button?.imagePosition = .imageLeft
     statusItem.button?.target = self
-    statusItem.button?.toolTip = "Maccy Extended"
+    statusItem.button?.toolTip = "Cliptern"
     return statusItem
   }()
 

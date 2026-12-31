@@ -19,6 +19,70 @@ extension SharedStateTests {
       }
     }
 
+    @Test("Backspace deletes the selection once per press and leaves search editing to AppKit")
+    func deleteShelfSelection() throws {
+      try #require(AppDelegate.isTesting && History.isRunningUnitTests)
+      let board = Clipboard.shared.pasteboard
+      try #require(board.name != .general)
+      let app = AppState.shared
+      let panel = try #require(app.appDelegate?.panel)
+      let oldSize = Defaults[.size]
+      Defaults[.size] = 8
+      app.history.clearAll()
+      board.clearContents()
+      Clipboard.shared.changeCount = board.changeCount
+      defer {
+        panel.dismissForPaste()
+        app.history.searchQuery = ""
+        app.navigator.select(item: nil)
+        app.history.clearAll()
+        Defaults[.size] = oldSize
+      }
+
+      for index in 0..<4 {
+        let value = "Entry \(index)"
+        let item = HistoryItem()
+        try app.history.insertIntoStorage(item)
+        item.contents = [HistoryItemContent(type: NSPasteboard.PasteboardType.string.rawValue, value: Data(value.utf8))]
+        item.title = value
+        app.history.add(item)
+      }
+      app.popup.open()
+      try #require(panel.isPresented)
+      let cards = app.history.items.toArray()
+      try #require(cards.count == 4)
+
+      func key(_ code: Int = kVK_Delete, flags: NSEvent.ModifierFlags = [], repeatKey: Bool = false) throws -> NSEvent {
+        let text = code == kVK_Delete ? "\u{7F}" : "\u{F703}"
+        return try #require(NSEvent.keyEvent(
+          with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
+          windowNumber: panel.windowNumber, context: nil, characters: text,
+          charactersIgnoringModifiers: text, isARepeat: repeatKey, keyCode: UInt16(code)
+        ))
+      }
+
+      panel.sendEvent(try key())
+      #expect(app.history.items.toArray() == Array(cards.dropFirst()))
+      #expect(app.navigator.selection.items == [cards[1]])
+      panel.sendEvent(try key(repeatKey: true))
+      #expect(app.history.items.count == 3)
+      panel.sendEvent(try key(kVK_RightArrow, flags: .shift))
+      #expect(app.navigator.selection.items == [cards[1], cards[2]])
+      panel.sendEvent(try key())
+      #expect(app.history.items.toArray() == [cards[3]])
+      #expect(app.navigator.selection.items == [cards[3]])
+
+      panel.focusShelfSearch()
+      for query in ["", "Entry"] {
+        app.history.searchQuery = query
+        for flags: NSEvent.ModifierFlags in [[], .option] {
+          let event = try key(flags: flags)
+          #expect(app.popup.handleShelfKey(event) === event)
+        }
+        #expect(app.history.items.toArray() == [cards[3]])
+      }
+    }
+
     @Test("Shelf spans the display, receives key events and prepares the selected paste format",
           arguments: [false, true])
     func navigateAndAccept(plain: Bool) throws {

@@ -47,6 +47,12 @@ struct ShelfCommandsTests {
     precondition(command(kVK_ANSI_F, .command) == .search)
     precondition(command(kVK_ANSI_F) == nil)
     precondition(command(kVK_Escape, preview: true) == .dismiss)
+    precondition(command(kVK_Delete) == .deleteSelection)
+    precondition(command(kVK_Delete, .capsLock, preview: true) == .deleteSelection)
+    precondition(command(kVK_Delete, searchEmpty: false) == nil)
+    for modifier: NSEvent.ModifierFlags in [.shift, .command, .option, .control] {
+      precondition(command(kVK_Delete, modifier) == nil)
+    }
     precondition(command(kVK_Space) == .preview)
     precondition(command(kVK_Space, searchEmpty: false) == nil)
     precondition(command(kVK_Space, searchEmpty: false, preview: true) == .preview)

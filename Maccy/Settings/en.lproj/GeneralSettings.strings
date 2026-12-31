@@ -4,7 +4,7 @@
 "Pin" = "Pin";
 "PinTooltip" = "Shortcut key to pin history item.\nDefault: ⌥P.";
 "Delete" = "Delete";
-"DeleteTooltip" = "Shortcut key to delete history item.\nDefault: ⌥⌫.";
+"DeleteTooltip" = "Additional shortcut for deleting clips. Backspace works while browsing the shelf.";
 "ShowPreview" = "Preview";
 "ShowPreviewTooltip" = "Show preview with additional information.\nDefault: ⌃Space.";
 "Search" = "Search";

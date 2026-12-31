@@ -65,7 +65,7 @@ struct ContentView: View {
         if !canPaste {
           Button("Enable auto-paste…", action: showPasteSettings)
             .buttonStyle(.borderedProminent)
-            .help("Allow Maccy Extended to send ⌘V. You can also press ⌘V yourself after choosing a clip.")
+            .help("Allow Cliptern to send ⌘V. You can also press ⌘V yourself after choosing a clip.")
         } else {
           Button {
             panel?.toggleShelfPreview()
@@ -202,7 +202,7 @@ struct ContentView: View {
         Button("Allow automatic paste…", action: showPasteSettings)
       }
       Divider()
-      Button("Quit Maccy Extended") { app.quit() }
+      Button("Quit Cliptern") { app.quit() }
     } label: {
       Image(systemName: "ellipsis").font(.system(size: 17, weight: .semibold)).frame(height: 31)
     }

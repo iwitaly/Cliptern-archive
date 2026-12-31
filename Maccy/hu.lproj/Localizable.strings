@@ -20,7 +20,7 @@
 "screen" = "Képernyő";
 "system_settings_pane" = "Adatvédelem és biztonság";
 "system_preferences_name" = "Rendszerbeállítások";
-"status_item_accessibility_label" = "Maccy — vágólapelőzmények";
+"status_item_accessibility_label" = "Cliptern — vágólapelőzmények";
 "status_item_disabled_accessibility_suffix" = "szüneteltetve";
 "search_clear_accessibility_label" = "Keresés törlése";
 "history_item_pin_action" = "Kitűzés";

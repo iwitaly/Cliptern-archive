@@ -39,7 +39,7 @@ struct AppearanceSettingsPane: View {
           Picker("", selection: $menuIcon) {
             ForEach(MenuIcon.allCases) { icon in
               Image(nsImage: icon.image)
-                .accessibilityLabel(Text(verbatim: icon.rawValue.capitalized))
+                .accessibilityLabel(Text(verbatim: icon == .maccy ? "Cliptern" : icon.rawValue.capitalized))
             }
           }
           .labelsHidden()
