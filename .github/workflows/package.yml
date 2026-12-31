@@ -10,6 +10,7 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 35
     env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
       CLIPTERN_DERIVED_DATA: ${{ github.workspace }}/.build-release
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -30,13 +31,16 @@ jobs:
           grep -F 'deleteShelfSelection' "$RUNNER_TEMP/tests.json"
         shell: bash
       - name: Build and verify universal disk image
-        run: scripts/package-dmg.sh
+        run: |
+          scripts/package-dmg.sh
+          ditto -c -k --keepParent "$CLIPTERN_DERIVED_DATA/Build/Products/Release/Cliptern.app" artifacts/Cliptern.app.zip
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: Cliptern
           path: |
             artifacts/*.dmg
             artifacts/*.dmg.sha256
+            artifacts/Cliptern.app.zip
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
