@@ -54,6 +54,7 @@ final class Popup {
     shelfTarget = nil
     shelfSearching = false
     let history = AppState.shared.history
+    history.discardDeletionUndo()
     history.shelfFilter = .init()
     history.shelfPinnedOnly = false
   }
@@ -137,7 +138,9 @@ extension Popup {
         acceptShelfItem(items[current], action: action, useSelection: index == nil)
       }
     case .deleteSelection:
-      return handleShelfDeletion(event, in: panel)
+      return handleShelfDeletion(event, in: panel) { app.deleteSelection() }
+    case .undoDeletion:
+      return handleShelfDeletion(event, in: panel) { app.undoDeletion() }
     case .dismiss:
       guard !event.isARepeat else { return nil }
       if panel.isShelfPreviewVisible {
@@ -185,7 +188,7 @@ extension Popup {
     case .togglePreview where event.characters != " " || modified:
       if !event.isARepeat { panel.toggleShelfPreview() }
     case .deleteCurrentItem:
-      return handleShelfDeletion(event, in: panel)
+      return handleShelfDeletion(event, in: panel) { app.deleteSelection() }
     default:
       // Let the field editor handle text input, composing characters and editing.
       if !event.modifierFlags.isDisjoint(with: [.command, .control]) {
@@ -213,13 +216,12 @@ extension Popup {
     return nil
   }
 
-  private func handleShelfDeletion(_ event: NSEvent, in panel: NSPanel) -> NSEvent? {
-    let app = AppState.shared
+  private func handleShelfDeletion(_ event: NSEvent, in panel: NSPanel, perform: () -> Void) -> NSEvent? {
     // Opening search and installing its field editor can happen in different run loop turns.
-    guard !shelfSearching, app.history.searchQuery.isEmpty, !(panel.firstResponder is NSText) else {
+    guard !shelfSearching, AppState.shared.history.searchQuery.isEmpty, !(panel.firstResponder is NSText) else {
       return event
     }
-    if !event.isARepeat { app.deleteSelection() }
+    if !event.isARepeat { perform() }
     return nil
   }
 

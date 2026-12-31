@@ -44,6 +44,10 @@ final class NavigationManager {
     setSelection(item.map { [$0] } ?? [], lead: item)
   }
 
+  func select(items: [HistoryItemDecorator]) {
+    setSelection(items, lead: items.last)
+  }
+
   private func setSelection(_ items: [HistoryItemDecorator], lead: HistoryItemDecorator?) {
     withTransaction(Transaction()) {
       selection = Selection(items: items)

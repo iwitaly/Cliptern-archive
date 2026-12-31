@@ -44,16 +44,29 @@ class AppState: Sendable {
   @MainActor
   func deleteSelection() {
     guard let leadItem = navigator.leadHistoryItem else { return }
+    deleteFromShelf(navigator.selection.items, lead: leadItem)
+  }
+
+  func deleteFromShelf(_ selected: [HistoryItemDecorator], lead: HistoryItemDecorator) {
     // Filters can change before the view has reconciled its selection.
     let visible = history.items
-    let selected = navigator.selection.items
-    let visibleIDs = Set(visible.map(\.id))
-    guard selected.allSatisfy({ visibleIDs.contains($0.id) }) else { return }
-    let nextUnselectedItem = visible.nearest(to: leadItem) { !$0.isSelected }
+    let targets = Set(selected)
+    guard targets.contains(lead), targets.isSubset(of: visible) else { return }
+    let next = visible.nearest(to: lead) { !targets.contains($0) }
 
     withTransaction(Transaction()) {
-      for item in selected { history.delete(item) }
-      navigator.select(item: nextUnselectedItem)
+      guard history.deleteFromShelf(selected) else { return }
+      navigator.select(item: next)
+    }
+  }
+
+  func undoDeletion() {
+    withTransaction(Transaction()) {
+      let restored = history.undoDeletion()
+      guard !restored.isEmpty else { return }
+      let visible = Set(history.items)
+      let selection = restored.filter { visible.contains($0) }
+      if !selection.isEmpty { navigator.select(items: selection) }
     }
   }
 

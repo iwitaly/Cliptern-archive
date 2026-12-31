@@ -462,6 +462,135 @@ extension SharedStateTests {
       try assertStorageCounts(items: 1, contents: 1)
     }
 
+    @Test("Undo restores rich content and the original selection even with equal usage counts")
+    func undoShelfBatch() throws {
+      let app = AppState.shared
+      defer { app.navigator.select(item: nil) }
+      Defaults[.sortBy] = .numberOfCopies
+      let a = history.add(historyItem("alpha"))
+      let middle = history.add(historyItem("middle"))
+      let b = history.add(historyItem("omega"))
+      let html = Data("<b>alpha</b>".utf8)
+      a.item.contents.append(HistoryItemContent(type: NSPasteboard.PasteboardType.html.rawValue, value: html))
+      a.item.contents.append(HistoryItemContent(type: "test.empty"))
+      a.item.title = "Edited title"
+      a.item.application = "com.example.notes"
+      let first = a.item.firstCopiedAt
+      let last = a.item.lastCopiedAt
+      let order = history.items.map(\.item.text)
+      app.navigator.select(items: [b, a])
+      app.deleteSelection()
+      #expect(history.items.toArray() == [middle])
+      try assertStorageCounts(items: 1, contents: 1)
+      app.undoDeletion()
+      #expect(history.items.map(\.item.text) == order)
+      #expect(app.navigator.selection.items.map(\.item.text) == ["omega", "alpha"])
+      let restored = try #require(app.navigator.leadHistoryItem?.item)
+      #expect(restored.title == "Edited title")
+      #expect(restored.application == "com.example.notes")
+      #expect(restored.firstCopiedAt == first)
+      #expect(restored.lastCopiedAt == last)
+      #expect(restored.numberOfCopies == 1)
+      #expect(restored.htmlData == html)
+      #expect(restored.contents.contains { $0.type == "test.empty" && $0.value == nil })
+      try assertStorageCounts(items: 3, contents: 5)
+      app.undoDeletion()
+      try assertStorageCounts(items: 3, contents: 5)
+    }
+
+    @Test("Each undo restores one deletion, and closing the shelf forgets the remaining actions")
+    func undoShelfSteps() throws {
+      let app = AppState.shared
+      defer { app.navigator.select(item: nil) }
+      let first = history.add(historyItem("one"))
+      let second = history.add(historyItem("two"))
+      let third = history.add(historyItem("three"))
+      app.deleteFromShelf([first], lead: first)
+      app.deleteFromShelf([third, second], lead: second)
+      #expect(history.items.isEmpty)
+      app.undoDeletion()
+      #expect(history.items.map(\.item.text) == ["three", "two"])
+      #expect(app.navigator.selection.items.map(\.item.text) == ["three", "two"])
+      app.undoDeletion()
+      #expect(history.items.map(\.item.text) == ["three", "two", "one"])
+      #expect(app.navigator.leadHistoryItem?.item.text == "one")
+      app.deleteSelection()
+      app.popup.resetShelf()
+      app.undoDeletion()
+      #expect(history.items.map(\.item.text) == ["three", "two"])
+      try assertStorageCounts(items: 2, contents: 2)
+    }
+
+    @Test("Undo of a context menu deletion preserves pin order and only restores surviving boards")
+    func undoShelfPin() throws {
+      let app = AppState.shared
+      defer {
+        history.showBoard(nil)
+        app.navigator.select(item: nil)
+      }
+      let a = history.add(historyItem("one"))
+      let b = history.add(historyItem("two"))
+      let c = history.add(historyItem("three"))
+      history.updatePin(a.item, to: "b")
+      history.updatePin(b.item, to: "h")
+      history.updatePin(c.item, to: "m")
+      let key = b.boardKey
+      let keep = ShelfBoard(name: "Keep", members: [key])
+      history.shelfBoards = [keep, ShelfBoard(name: "Remove", members: [key])]
+      history.showBoard(keep.id)
+      app.deleteFromShelf([b], lead: b)
+      #expect(history.items.isEmpty)
+      #expect(history.shelfBoards.allSatisfy { $0.members.isEmpty })
+      history.shelfBoards.removeLast()
+      app.undoDeletion()
+      #expect(history.shelfBoards == [keep])
+      #expect(history.items.map(\.item.text) == ["two"])
+      #expect(app.navigator.leadHistoryItem?.boardKey == key)
+      #expect(history.pinnedItems.map(\.item.pin) == ["b", "h", "m"])
+      #expect(Defaults[.pinOrder].pins == ["b", "h", "m"])
+      try assertStorageCounts(items: 3, contents: 3)
+    }
+
+    @Test("Undo never takes another clip's shortcut or revives cleared history")
+    func undoShelfPrivacy() throws {
+      let a = history.add(historyItem("original"))
+      let b = history.add(historyItem("other"))
+      history.updatePin(a.item, to: "h")
+      try #require(history.deleteFromShelf([a]))
+      history.updatePin(b.item, to: "h")
+      let restored = try #require(history.undoDeletion().first)
+      #expect(restored.item.pin == "")
+      #expect(b.item.pin == "h")
+      try #require(history.deleteFromShelf([restored]))
+      history.clearAll()
+      #expect(history.undoDeletion().isEmpty)
+      try assertStorageCounts(items: 0, contents: 0)
+      let new = history.add(historyItem("to clear"))
+      try #require(history.deleteFromShelf([new]))
+      history.clear()
+      #expect(history.undoDeletion().isEmpty)
+      try assertStorageCounts(items: 0, contents: 0)
+    }
+
+    @Test("Undo is limited to explicit shelf actions and cannot restore expired or recopied clips")
+    func undoShelfRetention() throws {
+      let previous = Defaults[.historyRetentionDays]
+      defer { Defaults[.historyRetentionDays] = previous }
+      Defaults[.historyRetentionDays] = 7
+      let old = history.add(historyItem("expired"))
+      old.item.lastCopiedAt = Date(timeIntervalSince1970: 0)
+      try #require(history.deleteFromShelf([old]))
+      #expect(history.undoDeletion().isEmpty)
+      let a = history.add(historyItem("again"))
+      try #require(history.deleteFromShelf([a]))
+      let b = history.add(historyItem("again"))
+      #expect(history.undoDeletion().isEmpty)
+      #expect(history.items.toArray() == [b])
+      history.delete(b)
+      #expect(history.undoDeletion().isEmpty)
+      try assertStorageCounts(items: 0, contents: 0)
+    }
+
     @Test("Cleaning up orphaned contents")
     func cleaningUpOrphanedContents() throws {
       let live = history.add(historyItem("live"))

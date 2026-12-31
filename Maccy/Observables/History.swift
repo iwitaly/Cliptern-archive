@@ -85,6 +85,9 @@ final class History { // swiftlint:disable:this type_body_length
   private var sessionLog: [Int: HistoryItem] = [:]
 
   @ObservationIgnored
+  private var deletionUndo: [[DeletedClip]] = []
+
+  @ObservationIgnored
   private var expirationTimer: Timer?
 
 #if DEBUG
@@ -123,6 +126,7 @@ final class History { // swiftlint:disable:this type_body_length
 
   @MainActor
   func load() async throws {
+    discardDeletionUndo()
     ShelfQueue.shared.cancel()
     let descriptor = FetchDescriptor<HistoryItem>()
     let results = try Storage.shared.context.fetch(descriptor)
@@ -223,6 +227,8 @@ final class History { // swiftlint:disable:this type_body_length
   @discardableResult
   @MainActor
   func add(_ item: HistoryItem, copiedFrom source: String? = nil) -> HistoryItemDecorator {
+    // A new copy can reuse a deleted clip or fill its place in the history limit.
+    discardDeletionUndo()
     if #available(macOS 15.0, *) {
       try? History.shared.insertIntoStorage(item)
     } else {
@@ -291,6 +297,7 @@ final class History { // swiftlint:disable:this type_body_length
 
   @MainActor
   func clear() {
+    discardDeletionUndo()
     ShelfQueue.shared.cancel()
     withLogging("Clearing history") {
       allUnpinnedItems.removeAll()
@@ -317,6 +324,7 @@ final class History { // swiftlint:disable:this type_body_length
 
   @MainActor
   func clearAll() {
+    discardDeletionUndo()
     ShelfQueue.shared.cancel()
     shelfPinnedOnly = false
     shelfFilter = .init()
@@ -353,20 +361,9 @@ final class History { // swiftlint:disable:this type_body_length
   @MainActor
   func delete(_ item: HistoryItemDecorator?) {
     guard let item else { return }
-
-    if ShelfQueue.shared.contains(item.id) { ShelfQueue.shared.cancel() }
-    forgetBoardItem(item)
-    withLogging("Removing history item") {
-      deleteFromStorage(item.item)
-      Storage.shared.context.processPendingChanges()
-      try? Storage.shared.context.save()
-    }
-
-    pinManager.remove(item)
-    allUnpinnedItems.removeAll { $0 == item }
-    filteredPinnedItems.removeAll { $0 == item }
-    filteredUnpinnedItems.removeAll { $0 == item }
-    sessionLog.removeValues { $0 == item.item }
+    // Automatic pruning and Shortcuts actions must never populate the shelf's undo stack.
+    discardDeletionUndo()
+    _ = removeFromHistory([item])
   }
 
   @MainActor
@@ -470,5 +467,162 @@ final class History { // swiftlint:disable:this type_body_length
   private func updateTitle(item: HistoryItemDecorator, title: String) {
     item.title = title
     item.item.title = title
+  }
+}
+
+// MARK: - Undo shelf deletions
+
+extension History {
+  // Deleted SwiftData objects cannot safely be reused after a save. Retain only
+  // their values, including every pasteboard representation of the same card.
+  private struct DeletedClip {
+    let index: Int
+    let contents: [(type: String, value: Data?)]
+    let title: String
+    let application: String?
+    let firstCopiedAt: Date
+    let lastCopiedAt: Date
+    let numberOfCopies: Int
+    let pin: String?
+    let boards: [UUID]
+
+    init(_ card: HistoryItemDecorator, index: Int, boards: [ShelfBoard]) {
+      let item = card.item
+      self.index = index
+      contents = item.contents.map { ($0.type, $0.value) }
+      title = item.title
+      application = item.application
+      firstCopiedAt = item.firstCopiedAt
+      lastCopiedAt = item.lastCopiedAt
+      numberOfCopies = item.numberOfCopies
+      pin = item.pin
+      self.boards = card.isPinned ? boards.filter { $0.members.contains(card.boardKey) }.map(\.id) : []
+    }
+
+    func restore(in context: ModelContext, takenPins: inout Set<String>) -> HistoryItem {
+      let item = HistoryItem()
+      context.insert(item)
+      item.contents = contents.map { HistoryItemContent(type: $0.type, value: $0.value) }
+      item.title = title
+      item.application = application
+      item.firstCopiedAt = firstCopiedAt
+      item.lastCopiedAt = lastCopiedAt
+      item.numberOfCopies = numberOfCopies
+      if let pin {
+        // An empty pin keeps the item pinned without taking a shortcut from another card.
+        item.pin = takenPins.insert(pin).inserted ? pin : ""
+      }
+      return item
+    }
+  }
+
+  func discardDeletionUndo() {
+    deletionUndo.removeAll()
+  }
+
+  func deleteFromShelf(_ cards: [HistoryItemDecorator]) -> Bool {
+    guard !cards.isEmpty, Set(cards).count == cards.count else { return false }
+    var positions: [UUID: Int] = [:]
+    for (index, card) in allPinnedItems.enumerated() { positions[card.id] = index }
+    for (index, card) in allUnpinnedItems.enumerated() { positions[card.id] = index }
+    let batch = cards.compactMap { card in
+      positions[card.id].map { DeletedClip(card, index: $0, boards: shelfBoards) }
+    }
+    guard batch.count == cards.count, removeFromHistory(cards) else { return false }
+
+    // Always keep the last action, even for a large image. Evict older actions first.
+    deletionUndo.append(batch)
+    var bytes = 0
+    for i in deletionUndo.indices.reversed() {
+      for clip in deletionUndo[i] {
+        for content in clip.contents { bytes += content.value?.count ?? 0 }
+      }
+      if deletionUndo.count - i > 20 || bytes > 32 * 1024 * 1024 {
+        deletionUndo.removeFirst(min(i + 1, deletionUndo.count - 1))
+        break
+      }
+    }
+    return true
+  }
+
+  private func removeFromHistory(_ cards: [HistoryItemDecorator]) -> Bool {
+    let ids = Set(cards.map(\.id))
+    let models = Set(cards.map { ObjectIdentifier($0.item) })
+    let pinnedKeys = Set(cards.filter(\.isPinned).map(\.boardKey))
+    let context = Storage.shared.context
+    do {
+      if context.hasChanges { try context.save() }
+      try context.transaction {
+        for card in cards { deleteFromStorage(card.item) }
+      }
+    } catch {
+      logger.error("Could not delete clipboard entries: \(error.localizedDescription)")
+      return false
+    }
+
+    if ids.contains(where: { ShelfQueue.shared.contains($0) }) { ShelfQueue.shared.cancel() }
+    if !pinnedKeys.isEmpty {
+      pinManager.remove(ids)
+      for i in shelfBoards.indices where !shelfBoards[i].members.isDisjoint(with: pinnedKeys) {
+        shelfBoards[i].members.subtract(pinnedKeys)
+      }
+    }
+    allUnpinnedItems.removeAll { ids.contains($0.id) }
+    filteredPinnedItems.removeAll { ids.contains($0.id) }
+    filteredUnpinnedItems.removeAll { ids.contains($0.id) }
+    sessionLog.removeValues { models.contains(ObjectIdentifier($0)) }
+    return true
+  }
+
+  func undoDeletion() -> [HistoryItemDecorator] {
+    guard let batch = deletionUndo.last else { return [] }
+    let cutoff = retentionInterval.map { Date.now.addingTimeInterval(-$0) }
+    let snapshots = batch.filter { clip in
+      guard let cutoff, clip.pin == nil else { return true }
+      return clip.lastCopiedAt > cutoff
+    }
+    let unpinnedCount = snapshots.filter { $0.pin == nil }.count
+    guard allUnpinnedItems.count + unpinnedCount <= Defaults[.size] || unpinnedCount == 0 else {
+      return []
+    }
+
+    var takenPins = Set(allPinnedItems.compactMap(\.item.pin))
+    var models: [HistoryItem] = []
+    let context = Storage.shared.context
+    do {
+      if context.hasChanges { try context.save() }
+      try context.transaction {
+        models = snapshots.map { $0.restore(in: context, takenPins: &takenPins) }
+      }
+    } catch {
+      logger.error("Could not restore clipboard entries: \(error.localizedDescription)")
+      return []
+    }
+    deletionUndo.removeLast()
+
+    // Selection order can be the reverse of shelf order, including when sorted by usage.
+    let restored = models.map { HistoryItemDecorator($0) }
+    var pinned = allPinnedItems
+    var unpinned = allUnpinnedItems
+    for (clip, card) in zip(snapshots, restored).sorted(by: { $0.0.index < $1.0.index }) {
+      if card.isPinned {
+        pinned.insert(card, at: min(clip.index, pinned.count))
+        for i in shelfBoards.indices where clip.boards.contains(shelfBoards[i].id) {
+          shelfBoards[i].members.insert(card.boardKey)
+        }
+      } else {
+        unpinned.insert(card, at: min(clip.index, unpinned.count))
+        if let interval = retentionInterval {
+          scheduleExpiration(at: clip.lastCopiedAt.addingTimeInterval(interval))
+        }
+      }
+    }
+    if pinned.count != allPinnedItems.count {
+      Defaults[.pinOrder] = PinOrder(pins: pinned.compactMap(\.item.pin))
+      pinManager.load(from: pinned)
+    }
+    allUnpinnedItems = unpinned
+    if !searchQuery.isEmpty { updateSearchResults() }
+    return restored
   }
 }

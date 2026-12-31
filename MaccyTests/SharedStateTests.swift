@@ -19,7 +19,7 @@ extension SharedStateTests {
       }
     }
 
-    @Test("Backspace deletes the selection once per press and leaves search editing to AppKit")
+    @Test("Backspace and ⌘Z act once per press while browsing and leave text editing to AppKit")
     func deleteShelfSelection() throws {
       try #require(AppDelegate.isTesting && History.isRunningUnitTests)
       let board = Clipboard.shared.pasteboard
@@ -51,9 +51,14 @@ extension SharedStateTests {
       try #require(panel.isPresented)
       let cards = app.history.items.toArray()
       try #require(cards.count == 4)
+      let titles = cards.map(\.title)
 
       func key(_ code: Int = kVK_Delete, flags: NSEvent.ModifierFlags = [], repeatKey: Bool = false) throws -> NSEvent {
-        let text = code == kVK_Delete ? "\u{7F}" : "\u{F703}"
+        let text = switch code {
+        case kVK_Delete: "\u{7F}"
+        case kVK_ANSI_Z: "z"
+        default: "\u{F703}"
+        }
         return try #require(NSEvent.keyEvent(
           with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
           windowNumber: panel.windowNumber, context: nil, characters: text,
@@ -72,6 +77,10 @@ extension SharedStateTests {
       #expect(app.history.items.toArray() == [cards[3]])
       #expect(app.navigator.selection.items == [cards[3]])
 
+      let undo = try key(kVK_ANSI_Z, flags: .command)
+      app.isEditingItem = true
+      #expect(app.popup.handleShelfKey(undo) === undo)
+      app.isEditingItem = false
       panel.focusShelfSearch()
       for query in ["", "Entry"] {
         app.history.searchQuery = query
@@ -79,8 +88,29 @@ extension SharedStateTests {
           let event = try key(flags: flags)
           #expect(app.popup.handleShelfKey(event) === event)
         }
+        #expect(app.popup.handleShelfKey(undo) === undo)
         #expect(app.history.items.toArray() == [cards[3]])
       }
+
+      app.history.searchQuery = ""
+      app.popup.shelfSearching = false
+      panel.makeFirstResponder(nil)
+      panel.sendEvent(undo)
+      #expect(app.history.items.map(\.title) == Array(titles.dropFirst()))
+      #expect(app.navigator.selection.items.map(\.title) == Array(titles[1...2]))
+      panel.sendEvent(try key(kVK_ANSI_Z, flags: .command, repeatKey: true))
+      #expect(app.history.items.count == 3)
+      panel.sendEvent(try key(kVK_ANSI_Z, flags: .command))
+      #expect(app.history.items.map(\.title) == titles)
+      #expect(app.navigator.selection.items.map(\.title) == [titles[0]])
+
+      panel.sendEvent(try key())
+      panel.dismissForPaste()
+      #expect(app.popup.handleShelfKey(undo) === undo)
+      app.popup.open()
+      try #require(panel.isPresented)
+      panel.sendEvent(try key(kVK_ANSI_Z, flags: .command))
+      #expect(app.history.items.map(\.title) == Array(titles.dropFirst()))
     }
 
     @Test("Shelf spans the display, receives key events and prepares the selected paste format",

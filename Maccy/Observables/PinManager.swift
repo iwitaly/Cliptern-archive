@@ -106,15 +106,9 @@ final class PinManager {
     sortPinnedItems()
   }
 
-  func remove(_ item: HistoryItemDecorator) {
-    guard let pin = item.item.pin else { return }
-
-    pinnedItems.removeAll { $0 == item }
-    if !pinnedItems.contains(where: { $0.item.pin == pin }) {
-      var order = Defaults[.pinOrder]
-      order.remove(pin)
-      Defaults[.pinOrder] = order
-    }
+  func remove(_ ids: Set<UUID>) {
+    pinnedItems.removeAll { ids.contains($0.id) }
+    reconcileOrder()
   }
 
   func removeAll() {

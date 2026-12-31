@@ -230,7 +230,7 @@ private struct ShelfCellView: View {
           if let panel = app.appDelegate?.panel, !panel.isShelfPreviewVisible { panel.toggleShelfPreview() }
         }
         Button(item.isPinned ? "Unpin" : "Pin") { app.history.togglePin(item) }
-        Button("Delete", role: .destructive) { app.history.delete(item) }
+        Button("Delete", role: .destructive) { app.deleteFromShelf([item], lead: item) }
       }
       .accessibilityAction { app.popup.acceptShelfItem(item) }
   }

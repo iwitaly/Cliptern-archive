@@ -133,6 +133,7 @@ enum ShelfCommand: Equatable {
   case extend(Navigation)
   case accept(ShelfAction, index: Int? = nil)
   case deleteSelection
+  case undoDeletion
   case dismiss
   case preview
   case search
@@ -164,6 +165,7 @@ enum ShelfCommand: Equatable {
     case (kVK_Return, _), (kVK_ANSI_KeypadEnter, _):
       return .accept(ShelfAction(flags: flags, pastePlainByDefault: pastePlainByDefault))
     case (kVK_Delete, []) where searchEmpty: return .deleteSelection
+    case (kVK_ANSI_Z, .command) where searchEmpty: return .undoDeletion
     case (kVK_Escape, _): return .dismiss
     case (kVK_Space, []) where searchEmpty || previewVisible: return .preview
     case (kVK_ANSI_F, .command): return .search

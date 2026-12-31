@@ -91,6 +91,7 @@ Paste Queue needs **Input Monitoring** to detect **⌘V** in other apps. It stop
 | **Shift + arrows** or **⌘-click** | Select several cards |
 | **⇧⌘C** | Queue two or more selected clips for pasting one at a time |
 | **⌫ Backspace** | Delete selected cards while browsing. In a text field, edit the text. |
+| **⌘Z** | Undo the last deletion, including a group of cards, while the shelf is open (3.1.2+). |
 | **⇧⌘N** | Create a pinboard |
 | **⌘,** | Open settings |
 | **Esc** | Dismiss the preview, clear the search or close the shelf |
